@@ -275,13 +275,12 @@ private fun QuickBanner(q: Quick, modifier: Modifier) {
 }
 
 /**
- * Listen again: the songs you play most, nine to a page (three by three),
- * swiped sideways for the next nine. Your top three carry a seal with their place.
+ * Listen again: the songs you play most, two rows to a page, swiped sideways for the next.
+ * Three across on a phone; on an iPad as many as fit the width, so the rows reach the far edge.
+ * Your top three carry a seal with their place.
  */
 @Composable
 private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono.data.AccountProfile?, firstName: String?) {
-    val pages = remember(tracks) { tracks.chunked(9) }
-    val pager = rememberPagerState { pages.size }
     val source = QueueSource("history", "most", "Listen again")
     Column(Modifier.padding(top = 24.dp)) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -293,14 +292,20 @@ private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono
             }
         }
         /*
-         * A page is the screen less its margins on a phone, as before; on an iPad it stops at about
-         * a phone's width and the next pages show beside it, rather than nine tiles each a third of a tablet wide.
+         * A phone shows three across, the next page peeking in at the edge. An iPad fits a tile every
+         * 150dp or so across the whole width, and a page is the full width, so nothing is left empty beside it.
          */
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(top = 12.dp)) {
-        val page = (maxWidth - 56.dp).coerceAtMost(420.dp)
-        HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = 40.dp), pageSize = androidx.compose.foundation.pager.PageSize.Fixed(page), pageSpacing = 12.dp, verticalAlignment = Alignment.Top) { n ->
+        val phone = maxWidth < 600.dp
+        val across = if (phone) 3 else ((maxWidth - 32.dp) / 150.dp).toInt().coerceAtLeast(4)
+        val pages = remember(tracks, across) { tracks.chunked(across * 2) }
+        val pager = rememberPagerState { pages.size }
+        val more = pages.size > 1
+        val page = if (phone && more) maxWidth - 56.dp else maxWidth - 32.dp
+        Column {
+        HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = if (phone && more) 40.dp else 16.dp), pageSize = androidx.compose.foundation.pager.PageSize.Fixed(page), pageSpacing = 12.dp, verticalAlignment = Alignment.Top, userScrollEnabled = more) { n ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                pages[n].chunked(3).forEach { row ->
+                pages[n].chunked(across).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { t ->
                             val i = tracks.indexOf(t)
@@ -308,18 +313,19 @@ private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono
                                 if (player.current?.key == t.key) player.toggle() else player.play(tracks, i, source)
                             }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
-        }
-        if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center) {
+        if (more) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center) {
             repeat(pages.size) { n ->
                 val on = pager.currentPage == n
                 val w by animateDpAsState(if (on) 18.dp else 6.dp, label = "dot")
                 Box(Modifier.padding(horizontal = 3.dp).size(w, 6.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
             }
+        }
+        }
         }
     }
 }
