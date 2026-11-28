@@ -10,7 +10,7 @@ import { stateDir } from "../state";
 import { prayerConfig, type PrayerConfig } from "./config";
 import { PrayerProblem, type Place, type Timetable } from "./model";
 import {
-  calculatedAt, calculatedPlace, calculatedTimes, distance, findMosques, isoDay, linkOf, masjidboxFromLink, masjidboxTimes, mawaqitFromLink,
+  calculatedAt, calculatedPlace, calculatedTimes, distance, findMosques, isoDay, linkOf, masjidboxFind, masjidboxFromLink, masjidboxMatch, masjidboxTimes, mawaqitFromLink,
   mawaqitMatch, mawaqitTimes, parseCalculatedId, validZone, type Fetched, type PlaceRecord,
 } from "./sources";
 
@@ -105,18 +105,24 @@ export async function search(_config: PrayerConfig, query: SearchQuery): Promise
       if (words.every((w) => fold(`${place.name} ${place.detail ?? ""}`).includes(w))) known.push(place);
     }
     known.sort((x, y) => x.name.localeCompare(y.name));
+    /* MasjidBox's own search runs beside OpenStreetMap's. */
+    const boxed = masjidboxFind(text);
     let found: Awaited<ReturnType<typeof findMosques>> = [];
-    try { found = await findMosques(text, query.near); } catch (error) { if (!known.length) throw error; }
+    try { found = await findMosques(text, query.near); } catch (error) { if (!known.length && !(await boxed).length) throw error; }
     /* A mosque already added here, found again in OpenStreetMap, is shown once: as added. */
     const placed = known.filter((k) => typeof k.latitude === "number" && typeof k.longitude === "number");
     found = found.filter((f) => !placed.some((k) => distance(f, { lat: k.latitude!, lon: k.longitude! }) < 0.4));
-    /* Each found mosque looks for its Mawaqit page at once, but the whole search waits at most a few seconds. */
-    const matched = await Promise.all(found.map((f) => Promise.race([
-      mawaqitMatch(f, guessed, noteGuess).catch(() => null),
-      new Promise<null>((done) => setTimeout(() => done(null), 6000)),
-    ])));
+    /* Each found mosque looks for its Mawaqit and MasjidBox pages at once (Mawaqit first when both), but the whole search waits at most a few seconds. */
+    const matched = await Promise.all(found.map((f) => {
+      const box = masjidboxMatch(f).catch(() => null);
+      return Promise.race([
+        mawaqitMatch(f, guessed, noteGuess).catch(() => null).then(async (m) => m ?? await box),
+        new Promise<null>((done) => setTimeout(() => done(null), 6000)),
+      ]);
+    }));
     const results = [...known];
     found.forEach((f, i) => { const place = matched[i] ?? calculatedAt(f); if (place) results.push(place); });
+    results.push(...await boxed);
     const seen = new Set<string>();
     return results.filter((p) => !seen.has(p.id) && seen.add(p.id)).slice(0, 20).map((place) => publicPlace(rememberPlace(place)));
   }

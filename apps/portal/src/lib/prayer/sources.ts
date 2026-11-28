@@ -250,6 +250,45 @@ export async function mawaqitMatch(found: Found, seen: (slug: string) => boolean
   return null;
 }
 
+/* MasjidBox's own site search: three close matches at most, by name or address, with no position. */
+type BoxFound = { slug?: string; name?: string; address?: string };
+
+async function masjidboxSearch(text: string): Promise<BoxFound[]> {
+  const response = await fetch(`https://api.masjidbox.com/1.0/masjidbox/landing/search?keyword=${encodeURIComponent(text)}`, {
+    headers: { "User-Agent": "Mozilla/5.0", apikey: masjidboxKey }, signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) return [];
+  const list = await response.json() as unknown;
+  return Array.isArray(list) ? (list as BoxFound[]).filter((m) => m.slug && m.name) : [];
+}
+
+const boxPlace = (m: BoxFound): PlaceRecord => ({
+  id: `masjidbox:${m.slug}`, kind: "masjidbox", name: m.name!.trim(), detail: m.address?.trim() || null, url: `https://masjidbox.com/prayer-times/${m.slug}`, slug: m.slug!,
+});
+
+/** MasjidBox masjids for what was typed, when they have a word of it in their name or address. */
+export async function masjidboxFind(text: string): Promise<PlaceRecord[]> {
+  const asked = words(text);
+  return (await masjidboxSearch(text).catch(() => []))
+    .filter((m) => [...words(`${m.name} ${m.address ?? ""}`)].some((w) => asked.has(w)))
+    .map(boxPlace);
+}
+
+function words(text: string) { return new Set(slugOf(text).split("-").filter((w) => w.length >= 3 && !["masjid", "mosque", "the", "and", "islamic", "center", "centre"].includes(w))); }
+
+/** The mosque's MasjidBox page, when one there shares a word of its name and has its city in its address. */
+export async function masjidboxMatch(found: Found): Promise<PlaceRecord | null> {
+  if (!found.city) return null;
+  const city = slugOf(found.city);
+  const own = new Set([...words(found.name), ...words(found.own)]);
+  for (const query of [...new Set([`${found.name} ${found.city}`, found.name, found.own])]) {
+    const hit = (await masjidboxSearch(query).catch(() => [])).find((m) =>
+      slugOf(m.address ?? "").includes(city) && [...words(m.name!)].some((w) => own.has(w)));
+    if (hit) return boxPlace(hit);
+  }
+  return null;
+}
+
 /** Times calculated where a found mosque stands, in its own time zone. */
 export function calculatedAt(found: Found): PlaceRecord | null {
   let zone: string;
