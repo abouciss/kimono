@@ -16,7 +16,7 @@ import kotlin.time.Instant
 
 /*
  * 礼 Times' notifications, kept on the phone: which prayers ring, at the
- * adhan or the iqama, a reminder some minutes before, and with sound or
+ * adhan, the iqama or both, a reminder some minutes before, and with sound or
  * without. The phone schedules them itself from the kept timetable (a rolling
  * window, as iOS holds 64 at most), so they come with the app closed and
  * offline; every new timetable, place or setting schedules them again.
@@ -26,8 +26,10 @@ import kotlin.time.Instant
 data class PrayerAlertSettings(
     /** The prayers that ring, by name (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha); none by default. */
     val prayers: List<String> = emptyList(),
-    /** "adhan" or "iqama" (the iqama where the mosque gives one, else the adhan). */
-    val at: String = ADHAN,
+    /** Rings at the adhan. */
+    val adhan: Boolean = true,
+    /** Rings at the iqama too, where the mosque gives one (with the adhan off, the adhan stands in where it gives none). */
+    val iqama: Boolean = false,
     /** Minutes before, for a reminder as well; 0 for none. */
     val before: Int = 0,
     /** "default" or "silent". */
@@ -37,8 +39,6 @@ data class PrayerAlertSettings(
     val silent: Boolean get() = sound == SILENT
 
     companion object {
-        const val ADHAN = "adhan"
-        const val IQAMA = "iqama"
         const val DEFAULT = "default"
         const val SILENT = "silent"
         val names = listOf("Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha")
@@ -93,17 +93,22 @@ object PrayerAlerts {
             val prayers = ScheduleBuilder.prayers(day, date, zone) ?: continue
             for (prayer in prayers) {
                 if (prayer.name !in settings.prayers) continue
-                val iqama = settings.at == PrayerAlertSettings.IQAMA && prayer.iqamaAt != null
-                val at = if (iqama) prayer.iqamaAt!! else prayer.start
-                val time = Presentation.clock(if (iqama) prayer.iqama!!.padStart(5, '0') else prayer.time, h24)
                 val name = if (prayer.name == "Dhuhr" && date.dayOfWeek == kotlinx.datetime.DayOfWeek.FRIDAY && day.jumua.isNotEmpty()) "Jumu'a" else prayer.name
-                val kind = if (iqama) "iqama" else "adhan"
-                if (at > now) out += PrayerAlert("times-${prayer.name}-${at.epochSeconds}-$kind", at.toEpochMilliseconds(), name,
-                    listOfNotNull(if (iqama) "Iqama $time" else time, table.place.name).joinToString(" · "), settings.silent)
+                val iqamaAt = prayer.iqamaAt.takeIf { settings.iqama }
+                val adhan = settings.adhan || iqamaAt == null
+                val iqamaTime = prayer.iqama?.let { Presentation.clock(it.padStart(5, '0'), h24) }
+                val adhanTime = Presentation.clock(prayer.time, h24)
+                fun add(id: String, at: Instant, title: String, said: String) {
+                    if (at > now) out += PrayerAlert(id, at.toEpochMilliseconds(), title, listOf(said, table.place.name).joinToString(" · "), settings.silent)
+                }
+                val key = "times-${prayer.name}-${prayer.start.epochSeconds}"
+                if (adhan) add("$key-adhan", prayer.start, name, adhanTime)
+                if (iqamaAt != null) add("$key-iqama", iqamaAt, "$name iqama", "Iqama $iqamaTime")
+                /* The reminder comes before the first of them. */
                 if (settings.before > 0) {
-                    val early = at - settings.before.minutes
-                    if (early > now) out += PrayerAlert("times-${prayer.name}-${at.epochSeconds}-$kind-${settings.before}", early.toEpochMilliseconds(),
-                        "$name in ${settings.before} min", listOfNotNull(if (iqama) "Iqama $time" else time, table.place.name).joinToString(" · "), settings.silent)
+                    val first = if (adhan || iqamaAt == null) prayer.start else iqamaAt
+                    add("$key-before-${settings.before}", first - settings.before.minutes, "$name in ${settings.before} min",
+                        if (adhan) adhanTime else "Iqama $iqamaTime")
                 }
             }
         }

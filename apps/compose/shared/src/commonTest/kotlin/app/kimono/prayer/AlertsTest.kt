@@ -25,14 +25,21 @@ class AlertsTest {
         assertEquals("16:29 · Test mosque", plan[1].body)
     }
 
-    @Test fun iqamaWhereThereIsOne() {
-        val plan = PrayerAlerts.plan(table, PrayerAlertSettings(prayers = listOf("Dhuhr"), at = PrayerAlertSettings.IQAMA, sound = PrayerAlertSettings.SILENT), at("2026-11-19T00:00"))
+    @Test fun iqamaAloneWhereThereIsOne() {
+        val plan = PrayerAlerts.plan(table, PrayerAlertSettings(prayers = listOf("Dhuhr"), adhan = false, iqama = true, sound = PrayerAlertSettings.SILENT), at("2026-11-19T00:00"))
         assertEquals(at("2026-11-19T12:15").toEpochMilliseconds(), plan[0].at)
+        assertEquals("Dhuhr iqama", plan[0].title)
         assertEquals("Iqama 12:15 · Test mosque", plan[0].body)
-        /* No iqama on Friday: the adhan, called Jumu'a. */
+        /* No iqama on Friday: the adhan stands in, called Jumu'a. */
         assertEquals(at("2026-11-20T12:00").toEpochMilliseconds(), plan[1].at)
         assertEquals("Jumu'a", plan[1].title)
         assertTrue(plan.all { it.silent })
+    }
+
+    @Test fun adhanAndIqamaWithReminder() {
+        val plan = PrayerAlerts.plan(table, PrayerAlertSettings(prayers = listOf("Maghrib"), iqama = true, before = 10), at("2026-11-19T13:00")).take(3)
+        assertEquals(listOf("Maghrib in 10 min", "Maghrib", "Maghrib iqama"), plan.map { it.title })
+        assertEquals(listOf("2026-11-19T16:19", "2026-11-19T16:29", "2026-11-19T16:34").map { at(it).toEpochMilliseconds() }, plan.map { it.at })
     }
 
     @Test fun windowIsCapped() {

@@ -637,7 +637,7 @@ private fun SettingsSheet(platform: Platform, mode: TitleMode, iqama: Boolean, o
     }
 }
 
-/** Times' notifications: which prayers ring, at the adhan or the iqama, a reminder before, and the sound. */
+/** Times' notifications: which prayers ring, at the adhan, the iqama or both, a reminder before, and the sound. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AlertSettings(platform: Platform) {
@@ -667,7 +667,9 @@ private fun AlertSettings(platform: Platform) {
     if (now.on) {
         SettingRow("Rings at") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(PrayerAlertSettings.ADHAN to "Adhan", PrayerAlertSettings.IQAMA to "Iqama").forEach { (v, label) -> Pick(label, now.at == v) { change(now.copy(at = v)) } }
+                /* Either or both; one stays on. */
+                Pick("Adhan", now.adhan) { change(now.copy(adhan = !now.adhan, iqama = now.iqama || now.adhan)) }
+                Pick("Iqama", now.iqama) { change(now.copy(iqama = !now.iqama, adhan = now.adhan || now.iqama)) }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
