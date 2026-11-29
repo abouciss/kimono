@@ -773,19 +773,31 @@ export async function radio(config: MusicConfig, username: string, seed: string,
   const { disliked } = await taste(config, username);
   let found: Track[] = [];
   if (config.lastfmKey) {
-    const similar = await kept("similar", seed, 30 * DAY, () => lastfm(config.lastfmKey).similarTracks(track.artists[0]?.name ?? "", track.title, 60)).catch(() => null);
-    found = await byName(similar ?? [], 30);
+    const similar = await kept("similar-wide", seed, 30 * DAY, () => lastfm(config.lastfmKey).similarTracks(track.artists[0]?.name ?? "", track.title, 100)).catch(() => null);
+    found = await byName(drawn(similar ?? [], (t) => t.match), 30);
   }
   const first = track.artists[0]?.key;
-  if (found.length < 10 && first) found.push(...await artistRadio(first));
+  if (found.length < 10 && first) found.push(...drawn(await artistRadio(first)));
   /* Not a run of one artist: two each, the song's own artist included. */
   let out = spread(mixed(found, username, disliked, new Set([seed, ...skip])), 2);
   if (out.length < 15 && first) {
     const near = (await artistPage(first))?.related.slice(0, 8) ?? [];
     const tops = await inTurn(near, (a) => artistPage(a.key));
-    out = spread(mixed([...out, ...tops.flatMap((p) => (p?.top ?? []).slice(0, 3))], username, disliked, new Set([seed, ...skip])), 2);
+    out = spread(mixed([...out, ...drawn(tops.flatMap((p) => drawn(p?.top ?? []).slice(0, 3)))], username, disliked, new Set([seed, ...skip])), 2);
   }
   return out.slice(0, 25);
+}
+
+/**
+ * A fresh draw each time, so a song's radio isn't the same list every day:
+ * the closest still come up most, but in a new order and with others mixed
+ * in (a weighted shuffle; [weight] from 0 to 1, all alike when not given).
+ */
+function drawn<T>(list: T[], weight: (t: T) => number = () => 1): T[] {
+  return list
+    .map((t) => ({ t, k: Math.random() ** (1 / (0.15 + Math.max(0, weight(t)))) }))
+    .sort((a, b) => b.k - a.k)
+    .map((x) => x.t);
 }
 
 export async function artistRadio(key: string): Promise<Track[]> {

@@ -537,8 +537,8 @@ fun MusicYouScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go:
             item {
                 Shelf("Your playlists") {
                     item { NewPlaylistTile { making = true } }
-                    item { BringInTile { bringing = true } }
                     items(m.playlists, key = { it.id }) { PlaylistTile(player, it, go) }
+                    item { BringInTile { bringing = true } }
                 }
             }
             if (m.onRepeat.isNotEmpty()) item { Shelf("On repeat") { items(m.onRepeat, key = { "r" + it.key }) { t -> SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.play(m.onRepeat, m.onRepeat.indexOf(t), QueueSource("repeat", "me", "On repeat")) } } } }
