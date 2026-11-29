@@ -415,7 +415,7 @@ fun PlaylistTile(player: MusicPlayer, pl: Playlist, go: MusicGo, width: Dp = 148
 fun SongMenu(player: MusicPlayer, track: Track, go: MusicGo, onDismiss: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val (keepLabel, keepIcon, keepDo) = keepChoice(player, rememberKeep(player, track.key), track)
-    InkSheet(onDismissRequest = onDismiss, seed = "song:${track.key}") {
+    InkSheet(onDismissRequest = onDismiss, seed = "song:${track.key}", easyClose = true) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Cover(track.cover, 56.dp)
             Column(Modifier.weight(1f)) {

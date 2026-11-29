@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 private val serviceNames = mapOf("spotify" to "Spotify", "apple" to "Apple Music", "youtube" to "YouTube")
 private val playlistLink = Regex("spotify\\.com|spotify:|music\\.apple\\.com|youtube\\.com|youtu\\.be")
 
-/** The "Bring one in" tile beside New playlist on Music's You page. */
+/** The "Bring one in" tile at the end of your playlists on Music's You page. */
 @Composable
 internal fun BringInTile(onClick: () -> Unit) {
     Column(Modifier.width(148.dp).clickable(onClick = onClick)) {
