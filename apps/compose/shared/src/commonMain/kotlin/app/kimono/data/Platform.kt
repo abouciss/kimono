@@ -106,6 +106,10 @@ interface Platform {
     fun dynamicColors(night: Boolean): androidx.compose.material3.ColorScheme? = null
     /** Prayer's kept timetable changed: its widgets look again. */
     fun prayerChanged() {}
+    /** Times' notifications from now on, soonest first: the phone schedules these and drops any it had before. */
+    fun prayerAlerts(alerts: List<app.kimono.prayer.PrayerAlert>) {}
+    /** Asks for notifications where the phone wants asking; whether they're allowed. */
+    suspend fun allowNotifications(): Boolean = false
     /** Kept as "off" when the person turned Kimono's notifications off in Settings. */
     val notificationsKey: String get() = "kimono.notifications"
     /** Whether the person asked the phone for less motion. */

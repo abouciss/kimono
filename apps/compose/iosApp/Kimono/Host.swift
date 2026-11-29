@@ -6,6 +6,7 @@ import FileProvider
 import PhotosUI
 import QuickLook
 import UniformTypeIdentifiers
+import UserNotifications
 import Security
 import Shared
 import UIKit
@@ -320,6 +321,34 @@ final class Host: NSObject, IosHost, @unchecked Sendable {
             recorder.stop()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             if keep { done(recorder.url.path) } else { recorder.deleteRecording(); done(nil) }
+        }
+    }
+
+    // MARK: Times' notifications
+
+    /// Replaces Times' pending notifications with these (at most 64 are kept, so the shared code sends a window).
+    func scheduleTimes(alerts: [IosPrayerAlert]) {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { pending in
+            let old = pending.map(\.identifier).filter { $0.hasPrefix("times-") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            for alert in alerts {
+                let content = UNMutableNotificationContent()
+                content.title = alert.title
+                content.body = alert.body
+                content.sound = alert.silent ? nil : .default
+                content.interruptionLevel = alert.silent ? .passive : .active
+                content.threadIdentifier = "times"
+                content.userInfo = ["route": "prayer"]
+                let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date(timeIntervalSince1970: alert.at))
+                center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+            }
+        }
+    }
+
+    func askNotifications(done: @escaping (KotlinBoolean) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { allowed, _ in
+            DispatchQueue.main.async { done(KotlinBoolean(bool: allowed)) }
         }
     }
 

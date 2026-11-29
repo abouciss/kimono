@@ -191,6 +191,8 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
     val notes = remember(session) { app.kimono.screens.NotesModel(app.kimono.data.Notes(session, platform), model.drive, platform) }
     val books = remember(session) { app.kimono.data.Books(session) }
     val prayers = remember(session) { app.kimono.prayer.Prayers(session, platform) }
+    /* Times' notifications roll forward each time the app comes back. */
+    LaunchedEffect(session, flightLooks) { app.kimono.prayer.PrayerAlerts.reschedule(platform) }
     /* Books downloaded to read offline: kept as long as you're signed in, carrying on in the background of the app. */
     val booksScope = rememberCoroutineScope()
     remember(books) { app.kimono.data.BookKeep(books, platform, booksScope) }

@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import UserNotifications
 
 /// The iPhone shell: the shared Compose app full screen, with the Swift host behind it.
 @main
@@ -29,13 +30,26 @@ struct ComposeView: UIViewControllerRepresentable {
 }
 
 /** iOS wakes Kimono when a background upload's piece lands; the uploader queues the next. */
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
         BackgroundUploader.shared.finishedEvents = completionHandler
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         BackgroundUploader.shared.resume()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    /* Times' notifications show while Kimono is open too. */
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    /* Tapping one opens Times. */
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["route"] as? String == "prayer" {
+            await MainActor.run { _ = LinksKt.openLink(link: "https://www.kimonolabs.dev/times") }
+        }
     }
 }

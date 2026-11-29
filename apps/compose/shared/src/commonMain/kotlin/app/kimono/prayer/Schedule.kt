@@ -132,7 +132,7 @@ object ScheduleBuilder {
         return "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
     }
 
-    private fun prayers(day: PrayerDay, date: LocalDate, zone: TimeZone): List<Prayer>? {
+    internal fun prayers(day: PrayerDay, date: LocalDate, zone: TimeZone): List<Prayer>? {
         if (day.times.size < 6) return null
         return names.mapIndexed { index, name ->
             val text = day.times[index]

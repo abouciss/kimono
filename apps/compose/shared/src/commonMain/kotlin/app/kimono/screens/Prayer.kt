@@ -74,6 +74,8 @@ import app.kimono.data.KimonoProblem
 import app.kimono.data.Platform
 import app.kimono.prayer.NightPhase
 import app.kimono.prayer.Prayer
+import app.kimono.prayer.PrayerAlertSettings
+import app.kimono.prayer.PrayerAlerts
 import app.kimono.prayer.PrayerDay
 import app.kimono.prayer.PrayerMine
 import app.kimono.prayer.PrayerPlace
@@ -629,6 +631,54 @@ private fun SettingsSheet(platform: Platform, mode: TitleMode, iqama: Boolean, o
             }
             SettingRow("Iqama times") {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pick("Show", iqama) { onIqama(true) }; Pick("Hide", !iqama) { onIqama(false) } }
+            }
+            AlertSettings(platform)
+        }
+    }
+}
+
+/** Times' notifications: which prayers ring, at the adhan or the iqama, a reminder before, and the sound. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AlertSettings(platform: Platform) {
+    val scope = rememberCoroutineScope()
+    var alerts by remember { mutableStateOf<PrayerAlertSettings?>(null) }
+    var blocked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { alerts = PrayerAlerts.read(platform) }
+    val now = alerts ?: return
+    fun change(next: PrayerAlertSettings) {
+        val wasOn = now.on
+        alerts = next
+        scope.launch {
+            if (next.on && !wasOn) blocked = !platform.allowNotifications()
+            PrayerAlerts.save(platform, next)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Notifications", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PrayerAlertSettings.names.forEach { name ->
+                val on = name in now.prayers
+                Pick(name, on) { change(now.copy(prayers = PrayerAlertSettings.names.filter { if (it == name) !on else it in now.prayers })) }
+            }
+        }
+        if (blocked && now.on) Text("Notifications are off for Kimono in the phone's settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    if (now.on) {
+        SettingRow("Rings at") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(PrayerAlertSettings.ADHAN to "Adhan", PrayerAlertSettings.IQAMA to "Iqama").forEach { (v, label) -> Pick(label, now.at == v) { change(now.copy(at = v)) } }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Reminder before", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PrayerAlertSettings.reminders.forEach { m -> Pick(if (m == 0) "None" else "$m min", now.before == m) { change(now.copy(before = m)) } }
+            }
+        }
+        SettingRow("Sound") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(PrayerAlertSettings.DEFAULT to "Default", PrayerAlertSettings.SILENT to "Silent").forEach { (v, label) -> Pick(label, now.sound == v) { change(now.copy(sound = v)) } }
             }
         }
     }

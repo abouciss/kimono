@@ -92,7 +92,14 @@ interface IosHost {
     fun stopRecording(keep: Boolean, done: (String?) -> Unit)
     /** Roughly where the phone is, as "lat,lon", asking the first time (when in use, reduced accuracy is fine); null if it won't say. */
     fun whereAmI(done: (String?) -> Unit)
+    /** Times' notifications from now on, soonest first: these replace any set before. */
+    fun scheduleTimes(alerts: List<IosPrayerAlert>)
+    /** Asks for notifications the first time; whether they're allowed. */
+    fun askNotifications(done: (Boolean) -> Unit)
 }
+
+/** One of Times' notifications, for UNUserNotificationCenter: [at] is seconds since 1970. */
+class IosPrayerAlert(val id: String, val at: Double, val title: String, val body: String, val silent: Boolean)
 
 /** A video's poster, as the Swift side makes it: where the JPEG is, and the length in seconds (0 when unknown). */
 class IosVideoFrame(val path: String, val seconds: Double)
@@ -206,6 +213,9 @@ private class IosPlatform(private val host: IosHost) : Platform {
         IosWebFrame(url, modifier, control, keepLinks, ::openUrl, onMessage, onLoaded)
     @androidx.compose.runtime.Composable
     override fun LoopingVideo(url: String, modifier: androidx.compose.ui.Modifier) = IosLoopingVideo(url, modifier)
+    override fun prayerAlerts(alerts: List<app.kimono.prayer.PrayerAlert>) =
+        host.scheduleTimes(alerts.map { IosPrayerAlert(it.id, it.at / 1000.0, it.title, it.body, it.silent) })
+    override suspend fun allowNotifications(): Boolean = suspendCancellableCoroutine { waiting -> host.askNotifications { waiting.resume(it) } }
     override suspend fun whereAmI(): app.kimono.data.Position? = suspendCancellableCoroutine<String?> { waiting -> host.whereAmI { waiting.resume(it) } }
         ?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 2 }?.let { app.kimono.data.Position(it[0], it[1]) }
     /* A 12-hour phone writes "a" (AM/PM) in its hour pattern. */

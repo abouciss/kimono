@@ -391,6 +391,21 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     override fun prayerChanged() = PrayerWidgets.changed(context)
 
+    override fun prayerAlerts(alerts: List<app.kimono.prayer.PrayerAlert>) = PrayerAlarms.schedule(context, alerts)
+
+    var askNotifications: (() -> Unit)? = null
+    private var notifying: CompletableDeferred<Boolean>? = null
+    fun notificationsAnswered(allowed: Boolean) { notifying?.complete(allowed); notifying = null }
+
+    override suspend fun allowNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val waiting = CompletableDeferred<Boolean>()
+        notifying = waiting
+        askNotifications?.invoke() ?: return false
+        return waiting.await()
+    }
+
     override fun dynamicColors(night: Boolean): androidx.compose.material3.ColorScheme? = if (Build.VERSION.SDK_INT < 31) null
         else if (night) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
 

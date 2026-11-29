@@ -70,6 +70,7 @@ class Prayers(private val session: Session, private val platform: Platform) {
         _mine.value = merged
         platform.keep(KEY, json.encodeToString(PrayerMine.serializer(), merged.copy(problem = null)))
         platform.prayerChanged()
+        PrayerAlerts.reschedule(platform)
         return merged
     }
 

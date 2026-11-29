@@ -82,13 +82,18 @@ object PrayerWidgets {
         val work = WorkManager.getInstance(context)
         if (!placed(context)) {
             alarms.cancel(tick)
-            work.cancelUniqueWork(REFRESH)
+            /* Times' notifications still want this month's timetable. */
+            if (PrayerAlarms.on(context)) enqueueFetch(work) else work.cancelUniqueWork(REFRESH)
             return
         }
         val at = Presentation.nextMinute(Clock.System.now()).toEpochMilliseconds()
         /* RTC, not RTC_WAKEUP: a sleeping phone isn't woken to turn a page nobody sees. */
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExact(AlarmManager.RTC, at, tick)
         else alarms.set(AlarmManager.RTC, at, tick)
+        enqueueFetch(work)
+    }
+
+    private fun enqueueFetch(work: WorkManager) {
         val fetch = PeriodicWorkRequestBuilder<PrayerRefreshWorker>(12, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()

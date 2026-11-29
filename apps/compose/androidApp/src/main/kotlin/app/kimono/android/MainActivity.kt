@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> platform.filesPicked(uris) }
     private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken -> platform.photoTaken(taken) }
     /* Upload progress shows as a notification; Android 13 asks once. */
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed -> platform.notificationsAnswered(allowed) }
     /* The microphone, asked for the first time someone speaks a message. */
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed -> platform.microphoneAnswered(allowed) }
     /* Roughly where you are, asked the first time Prayer looks for places near you. */
@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         platform = (application as KimonoApplication).platform
         platform.activity = this
+        platform.askNotifications = { notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
         platform.askMicrophone = { microphone.launch(android.Manifest.permission.RECORD_AUDIO) }
         platform.askLocation = { location.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) }
         platform.launchPicker = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }

@@ -22,7 +22,10 @@
     <!-- Prayer: roughly where you are, asked only when you look for places near you. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Prayer's widgets turn over on the minute while the screen is on (never waking the phone); without it, near the minute. -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Times' notifications ring at the prayer's minute, and are set again after a restart. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".KimonoApplication"
@@ -132,6 +135,15 @@
         <!-- The widgets' minute, and the clock or time zone changing under them. -->
         <receiver android:name=".PrayerTicker" android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <!-- Times' notifications: the one due, and setting them again after a restart or a change of clock. -->
+        <receiver android:name=".PrayerAlarm" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
