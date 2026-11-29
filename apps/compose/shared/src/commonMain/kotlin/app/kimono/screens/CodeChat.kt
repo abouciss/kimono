@@ -197,6 +197,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import app.kimono.ui.pasteFilesInTextMenu
 import app.kimono.ui.replyInTextMenu
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -1757,7 +1758,7 @@ private fun Composer(code: Code, drive: Drive, platform: Platform, marks: AiMark
                 Row(verticalAlignment = Alignment.Bottom) {
                     val attach: (suspend () -> List<app.kimono.data.PickedFile>) -> Unit = { pick ->
                         scope.launch {
-                            val picked = pick().take(10 - pending.size)
+                            val picked = pick().take(Code.MAX_FILES - pending.size)
                             for (file in picked) {
                                 val item = Pending(file.name, file.size, file.mimeType, file)
                                 pending += item
@@ -1774,6 +1775,7 @@ private fun Composer(code: Code, drive: Drive, platform: Platform, marks: AiMark
                         onDrive = if (w.drive != null && w.isOwner) ({ choosing = true }) else null,
                         onPhotos = if (platform.photoPicker) ({ attach { platform.pickMedia() } }) else null,
                         onCamera = if (platform.camera) ({ attach { platform.takePhoto() } }) else null,
+                        onPaste = { attach { platform.pastedFiles() } }, canPaste = platform::clipboardHasFiles,
                     )
                     MessageField(
                         code,
@@ -1782,6 +1784,7 @@ private fun Composer(code: Code, drive: Drive, platform: Platform, marks: AiMark
                         maxLines = 8,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         onLongPaste = { said -> attach { listOf(PastedText(said, pending.map { it.name })) } },
+                        onPasteFiles = { attach { platform.pastedFiles() } }, canPasteFiles = platform::clipboardHasFiles,
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 11.dp),
                         decorationBox = { inner -> Box { if (text.isEmpty()) Text("Ask for a change, or reply", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() } },
                     )
@@ -1803,7 +1806,7 @@ private fun Composer(code: Code, drive: Drive, platform: Platform, marks: AiMark
     }) { usageTop.open = false }
     if (choosing) FromDriveSheet(drive, onDismiss = { choosing = false }) { nodes ->
         choosing = false
-        val items = nodes.take(10 - pending.size).map { Pending(it.name, it.size) }
+        val items = nodes.take(Code.MAX_FILES - pending.size).map { Pending(it.name, it.size) }
         pending += items
         scope.launch {
             try {
@@ -2647,6 +2650,9 @@ internal fun MessageField(
     decorationBox: @Composable (inner: @Composable () -> Unit) -> Unit,
     /** Words pasted in one go that are too long for the box; they stay out of it. */
     onLongPaste: ((String) -> Unit)? = null,
+    /** A copied picture or file, from the box's own menu where the phone has one. */
+    onPasteFiles: (() -> Unit)? = null,
+    canPasteFiles: () -> Boolean = { false },
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val current = if (field.text == value) field else TextFieldValue(value, TextRange(value.length)).also { field = it }
@@ -2662,7 +2668,7 @@ internal fun MessageField(
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
         maxLines = maxLines, keyboardOptions = keyboardOptions, visualTransformation = mark,
-        modifier = modifier, decorationBox = decorationBox,
+        modifier = if (onPasteFiles != null) modifier.pasteFilesInTextMenu(canPasteFiles, onPasteFiles) else modifier, decorationBox = decorationBox,
     )
 }
 

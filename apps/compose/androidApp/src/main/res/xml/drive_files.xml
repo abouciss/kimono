@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="drive" path="drive/" />
     <cache-path name="camera" path="camera/" />
+    <cache-path name="pasted" path="pasted/" />
 </paths>

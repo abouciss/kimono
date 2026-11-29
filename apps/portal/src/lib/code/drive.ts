@@ -455,7 +455,7 @@ export type Picked = { name: string; type: string; bytes: Uint8Array } | { attac
  * (uploaded there for this message) isn't copied again.
  */
 export async function fromDrive(db: DatabaseSync, config: CodeConfig, workspace: Workspace, username: string, ids: unknown): Promise<Picked[]> {
-  if (!Array.isArray(ids) || !ids.length || ids.length > 10 || !ids.every((id) => typeof id === "string")) throw new CodeProblem("Choose up to ten files.");
+  if (!Array.isArray(ids) || !ids.length || ids.length > 20 || !ids.every((id) => typeof id === "string")) throw new CodeProblem("Choose up to 20 files.");
   const place = await taskFolder(db, workspace);
   if (!place) throw new CodeProblem("Drive isn't switched on.", 409);
   const picked: (DriveNode & { blob: string | null })[] = [];

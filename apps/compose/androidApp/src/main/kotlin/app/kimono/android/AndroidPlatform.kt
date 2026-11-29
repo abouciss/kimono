@@ -445,6 +445,30 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     fun photoTaken(taken: Boolean) { taking?.complete(taken); taking = null }
 
+    private val clipboard get() = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+
+    /* The clip's description says what kinds it holds without reading it (so no "pasted" notice). */
+    override fun clipboardHasFiles(): Boolean {
+        val description = runCatching { clipboard.primaryClipDescription }.getOrNull() ?: return false
+        return (0 until description.mimeTypeCount).any { !description.getMimeType(it).startsWith("text/") }
+    }
+
+    /* What's copied is only lent while it stays on the clipboard, so each file is copied in first, as the camera's photo is. */
+    override suspend fun pastedFiles(): List<PickedFile> = withContext(Dispatchers.IO) {
+        val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return@withContext emptyList()
+        (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.mapNotNull { uri ->
+            runCatching {
+                val from = pickedFile(uri) ?: return@runCatching null
+                val ending = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(from.mimeType)
+                val base = from.name.takeUnless { it == "File" || it.isBlank() } ?: if (from.mimeType?.startsWith("image/") == true) "Pasted image" else "Pasted file"
+                val name = (if (ending != null && !base.contains('.')) "$base.$ending" else base).replace('/', '-')
+                val file = File(File(context.cacheDir, "pasted/${java.util.UUID.randomUUID()}").apply { mkdirs() }, name)
+                context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+                pickedFile(FileProvider.getUriForFile(context, "${context.packageName}.files", file))
+            }.getOrNull()
+        }
+    }
+
     /** A shared or picked file, read straight from its provider a piece at a time. */
     fun pickedFile(uri: Uri): PickedFile? {
         var name = "File"

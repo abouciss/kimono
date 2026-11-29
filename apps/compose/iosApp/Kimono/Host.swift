@@ -151,6 +151,12 @@ final class Host: NSObject, IosHost, @unchecked Sendable {
         DispatchQueue.main.async { Attach.shared.camera(done) }
     }
 
+    func pasteboardHasFiles() -> Bool { Attach.pasteboardHasFiles() }
+
+    func pastedFiles(done: @escaping ([IosPickedFile]) -> Void) {
+        DispatchQueue.main.async { Attach.shared.pasted(done) }
+    }
+
     func readFile(path: String, offset: Int64, max: Int32) -> Data {
         guard let handle = FileHandle(forReadingAtPath: path) else { return Data() }
         defer { try? handle.close() }

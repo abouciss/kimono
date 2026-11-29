@@ -1218,6 +1218,8 @@ function AppName({ slug }: { slug: string }) {
 
 /* The longest message it takes (the server refuses more): the box stops there, and counts down near it. */
 const maxMessage = 32_000;
+/** The most files one message carries. */
+const maxFiles = 20;
 function MessageCount({ length }: { length: number }) {
   if (length < maxMessage * .9) return null;
   return <span className={cx("cd-entry-count", length >= maxMessage && "is-over")} aria-live="polite">{length.toLocaleString("en")} / {maxMessage.toLocaleString("en")}</span>;
@@ -1235,6 +1237,40 @@ function pastedText(event: ClipboardEvent<HTMLTextAreaElement>, taken: string[])
   const named = () => n === 1 ? "Pasted text.txt" : `Pasted text ${n}.txt`;
   while (taken.includes(named())) n++;
   return new File([said], named(), { type: "text/plain" });
+}
+
+/** The files in a paste: a screenshot's "image.png" is called "Pasted image.png" (then "Pasted image 2.png"…) beside what's attached already. */
+function pastedFiles(data: DataTransfer, taken: string[]): File[] {
+  const files = data.files.length ? [...data.files] : [...data.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter((f): f is File => f !== null);
+  const names = [...taken];
+  return files.map((file) => {
+    if (file.name && !/^image\.[a-z0-9]+$/i.test(file.name)) return file;
+    const ending = file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? `.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/\+.*/, "")}`;
+    let n = 1;
+    const named = () => n === 1 ? `Pasted image${ending}` : `Pasted image ${n}${ending}`;
+    while (names.includes(named())) n++;
+    names.push(named());
+    return new File([file], named(), { type: file.type, lastModified: file.lastModified });
+  });
+}
+
+/** Files pasted anywhere on the page but a writing field (each of those takes its own paste) are attached too. */
+function usePastedFiles(take: ((data: DataTransfer) => void) | null) {
+  const latest = useRef(take);
+  useEffect(() => { latest.current = take; });
+  const on = take !== null;
+  useEffect(() => {
+    if (!on) return;
+    const paste = (event: globalThis.ClipboardEvent) => {
+      const data = event.clipboardData;
+      if (event.defaultPrevented || !data || ![...data.items].some((i) => i.kind === "file")) return;
+      if ((event.target as Element | null)?.closest?.("input, textarea, [contenteditable]:not([contenteditable=false])")) return;
+      event.preventDefault();
+      latest.current?.(data);
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [on]);
 }
 
 /** Sizes a writing field to what's in it, up to a third of the screen, and never so tall that Send leaves the screen. */
@@ -1775,8 +1811,9 @@ function Start({ blocked, admin, folder, repoAsked, onStarted }: { blocked: stri
   const hasDrive = marks.spaces.size > 0;
   /* Drive is known from the start; its spaces arrive later, and an early click shouldn't skip the menu. */
   const drivePresent = marks.drive !== null;
-  const hold = (picked: File[]) => setFiles((list) => [...list, ...picked.map((file): Held => ({ id: crypto.randomUUID(), name: file.name, size: file.size, file, ...localPreview(file), failed: file.size > largestAttachment ? "Over 4 GB" : undefined }))].slice(0, 10));
+  const hold = (picked: File[]) => setFiles((list) => [...list, ...picked.map((file): Held => ({ id: crypto.randomUUID(), name: file.name, size: file.size, file, ...localPreview(file), failed: file.size > largestAttachment ? "Over 4 GB" : undefined }))].slice(0, maxFiles));
   useFileDrop(blocked ? null : { label: "Drop to attach", onDrop: (data) => hold(filesIn(data)) });
+  usePastedFiles(blocked ? null : (data) => hold(pastedFiles(data, files.map((f) => f.name))));
   const project = (on: boolean) => { setOnProject(on); try { localStorage.setItem("kimono-ai-project", on ? "1" : "0"); } catch { /* not remembered */ } };
 
   async function makeProject(name: string) {
@@ -1885,7 +1922,7 @@ function Start({ blocked, admin, folder, repoAsked, onStarted }: { blocked: stri
           {slash.menu}
           {slash.wrap(<textarea ref={field} className="k-inkbar" value={prompt} rows={1} aria-label="Message" maxLength={maxMessage} disabled={Boolean(blocked)} placeholder={onProject ? "Describe what you want" : "Ask anything"}
             onChange={(event) => { setPrompt(event.target.value); warmNew(event.target.value); }} onScroll={slash.follow}
-            onPaste={(event) => { const pasted = [...event.clipboardData.files]; if (pasted.length) { event.preventDefault(); hold(pasted); return; }
+            onPaste={(event) => { const pasted = pastedFiles(event.clipboardData, files.map((f) => f.name)); if (pasted.length) { event.preventDefault(); hold(pasted); return; }
               const long = pastedText(event, files.map((f) => f.name)); if (long) { event.preventDefault(); hold([long]); } }}
             onKeyDown={(event) => { if (slash.onKeyDown(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />)}
           <div className="cd-entry-end">
@@ -1902,7 +1939,7 @@ function Start({ blocked, admin, folder, repoAsked, onStarted }: { blocked: stri
         <span className="cd-grow" />
         <span className="cd-tuning">{hasDrive ? <AccessPicker /> : null}<ModelPicker /><EffortPicker /></span>
       </div>
-      {choosing ? <DrivePicker onClose={() => setChoosing(false)} onPick={(items) => { setChoosing(false); setFiles((list) => [...list, ...items.map((item): Held => ({ id: crypto.randomUUID(), name: item.name, size: item.size, node: item.id, preview: null }))].slice(0, 10)); }} /> : null}
+      {choosing ? <DrivePicker onClose={() => setChoosing(false)} onPick={(items) => { setChoosing(false); setFiles((list) => [...list, ...items.map((item): Held => ({ id: crypto.randomUUID(), name: item.name, size: item.size, node: item.id, preview: null }))].slice(0, maxFiles)); }} /> : null}
       {blocked ? <p className="cd-hello-note">{blocked}</p> : null}
     </>
     {problem ? <p className="cd-problem" role="alert">{problem}</p> : null}
@@ -3816,8 +3853,8 @@ function Composer({ workspace, running, blocked, context }: { workspace: Workspa
   useFitField(field, text);
 
   const add = useCallback((files: File[]) => {
-    const fresh = files.slice(0, 10).map((file) => ({ file, item: { id: crypto.randomUUID(), name: file.name, size: file.size, ...localPreview(file) } as Pending }));
-    setPending((list) => [...list, ...fresh.map((f) => f.item)].slice(0, 10));
+    const fresh = files.slice(0, maxFiles).map((file) => ({ file, item: { id: crypto.randomUUID(), name: file.name, size: file.size, ...localPreview(file) } as Pending }));
+    setPending((list) => [...list, ...fresh.map((f) => f.item)].slice(0, maxFiles));
     for (const { file, item } of fresh) {
       const big = file.size > smallAttachment;
       const refused = file.size > largestAttachment ? "Over 4 GB" : big && !owns ? "Over 20 MB" : null;
@@ -3865,6 +3902,7 @@ function Composer({ workspace, running, blocked, context }: { workspace: Workspa
 
   /* Files let go of anywhere on the chat are attached to the next message. */
   useFileDrop(blocked ? null : { label: "Drop to attach", onDrop: (data) => add(filesIn(data)) });
+  usePastedFiles(blocked ? null : (data) => add(pastedFiles(data, pending.map((p) => p.name))));
 
   return <div className="cd-composer">
     {pending.length ? <div className="cd-pending">{pending.map((p) => p.preview
@@ -3887,7 +3925,7 @@ function Composer({ workspace, running, blocked, context }: { workspace: Workspa
         placeholder={blocked ? blocked : "Ask for a change, or reply"}
         disabled={Boolean(blocked)}
         onChange={(event) => { setText(event.target.value); sayTyping(event.target.value); }}
-        onPaste={(event) => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); add(files); return; }
+        onPaste={(event) => { const files = pastedFiles(event.clipboardData, pending.map((p) => p.name)); if (files.length) { event.preventDefault(); add(files); return; }
           const long = pastedText(event, pending.map((p) => p.name)); if (long) { event.preventDefault(); add([long]); } }}
         onKeyDown={(event) => { if (slash.onKeyDown(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />)}
       <div className="cd-entry-end">
@@ -3903,7 +3941,7 @@ function Composer({ workspace, running, blocked, context }: { workspace: Workspa
     {choosing ? <DrivePicker onClose={() => setChoosing(false)} onPick={async (items) => {
       setChoosing(false);
       const shown = items.map((item): Pending => ({ id: item.id, name: item.name, size: item.size, preview: null }));
-      setPending((list) => [...list, ...shown].slice(0, 10));
+      setPending((list) => [...list, ...shown].slice(0, maxFiles));
       try {
         const attached = await code.fromDrive(workspace.id, items.map((i) => i.id));
         setPending((list) => list.map((p) => {

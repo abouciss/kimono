@@ -58,6 +58,10 @@ interface Platform {
     val camera: Boolean get() = false
     /** Opens the camera for one photo; empty if they changed their mind. */
     suspend fun takePhoto(): List<PickedFile> = emptyList()
+    /** Whether what's copied is a picture or file rather than words; looking doesn't read it. */
+    fun clipboardHasFiles(): Boolean = false
+    /** The pictures and files that are copied, kept where they can be read; empty when there are none. */
+    suspend fun pastedFiles(): List<PickedFile> = emptyList()
     /** Uploads the OS carries on with after the app closes; null to upload while the app is open. */
     val uploads: Uploads?
     /** This app's build number (Android's versionCode, iOS's CFBundleVersion), for knowing when to update. */

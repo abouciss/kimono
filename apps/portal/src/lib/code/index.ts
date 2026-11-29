@@ -14,6 +14,7 @@ import { typeOf } from "../drive/storage";
 import { backfillRatingFiles, backfillRatings, forgetRatingFiles, keepPick, kimonoVersion, type Versions } from "./feedback";
 import { islamNoticeNote, isSkillCommand, madeSkillId, madeSkillsDir, noticeSeen, saveMadeSkill, skillsForTurn } from "./skills";
 import { bounded } from "./bounded";
+import { attachedNote } from "./attached";
 import { applyEdits, artifactOf, Drafts, maxMediaBytes, mediaNames, saveArtifact } from "./artifacts";
 import {
   abandonRunningTurns, appendEvent, createSite, removeWorkspace, hostedSite, intoProject, setDeployed, setHookSecret, keepThinking, keepToolCall, sandboxStartedOver, awaitsName, CodeProblem, endTurn, eventsAfter, migrate, nameWorkspace, noteTurnEnd, rewindTo, titleFrom, newId, recordUsage, extraOf, allowedShare, setLastModel, runningTurn, setPreviewName, setTurnByOwner, turnByOwner, turnsByOwner, usageOf, setPreview, setSession, startTurn, takeDriveNews, workspaceFor, workspacesOf,
@@ -52,6 +53,8 @@ export type { CodeEvent, Attachment } from "./events";
 const root = join(stateDir, "code");
 /** The largest attachment: 20 MB, which is what the node takes. */
 export const maxAttachmentBytes = 20 * 1024 * 1024;
+/** The most files one message carries: what the sandbox takes. */
+export const maxFilesPerMessage = 20;
 
 type Live = {
   db?: DatabaseSync;
@@ -644,7 +647,7 @@ async function run(config: CodeConfig, workspace: Workspace, user: ApiUser, turn
     /* An edited message in a chat from before turns kept their place: a new session, told the conversation so far. */
     const earlier = rewound && "before" in rewound && rewound.before ? `(The person went back and changed one of their messages, so this conversation starts again from it. What was said before it:)\n\n${rewound.before}\n\n(Their changed message:)\n\n` : "";
     told = second ? second.told : `${access ? `${access}\n\n` : ""}${news}${earlier}${from}${prompt}`;
-    const input = { prompt: plan && take ? withNote(told, plan.notes[take.n]) : told, ...(second?.session ? { fork: true } : {}), session, attachments: attachments.map((a) => a.path), effort, thinking: thought.thinking, model, context: [...(byOwner ? [aboutNow(who(user).name), contextFor(db(), workspace.owner), notes, history ? historyNote : "", hasBooks ? booksNote : "", hasBooks ? takeBookMisses(workspace.id) : "", await debridReady().then((key) => key ? debridNote : "", () => ""), mediaNote(lastAllowance(workspace.owner))] : []), askNote, byOwner && isAdmin(user) && workspace.kind === "chat" && !projectMissing(config) ? projectNote : "", workspace.hosted ? hostedNote : "", noticeSeen(db(), user.username, "islam") ? "" : islamNoticeNote].filter(Boolean).join("\n\n"), resumeAt: second ? second.at : rewound && "at" in rewound ? rewound.at : null, links: tempLinkBase(portalOrigin(), workspace.id), linkKey: tempLinkKey(workspace.id), ...skillsForTurn(db(), workspace.owner, byOwner) };
+    const input = { prompt: plan && take ? withNote(told, plan.notes[take.n]) : told, ...(second?.session ? { fork: true } : {}), session, attachments: attachments.map((a) => a.path), effort, thinking: thought.thinking, model, context: [...(byOwner ? [aboutNow(who(user).name), contextFor(db(), workspace.owner), notes, history ? historyNote : "", hasBooks ? booksNote : "", hasBooks ? takeBookMisses(workspace.id) : "", await debridReady().then((key) => key ? debridNote : "", () => ""), mediaNote(lastAllowance(workspace.owner))] : []), askNote, attachedNote(attachments), byOwner && isAdmin(user) && workspace.kind === "chat" && !projectMissing(config) ? projectNote : "", workspace.hosted ? hostedNote : "", noticeSeen(db(), user.username, "islam") ? "" : islamNoticeNote].filter(Boolean).join("\n\n"), resumeAt: second ? second.at : rewound && "at" in rewound ? rewound.at : null, links: tempLinkBase(portalOrigin(), workspace.id), linkKey: tempLinkKey(workspace.id), ...skillsForTurn(db(), workspace.owner, byOwner) };
     const response = await sandbox.turn(config, workspace, input, controller.signal).catch(async (error) => {
       /* The sandbox lost the chat's session (its container was made again): a new
          one is told the conversation so far, so it never starts from nothing. */
@@ -861,7 +864,7 @@ async function run(config: CodeConfig, workspace: Workspace, user: ApiUser, turn
         checkShare(config, by);
         const next = startTurn(db(), workspace.id);
         const said = [...(carry?.notes ?? []), ...waiting.map((m) => m.prompt)].filter(Boolean).join("\n\n");
-        void wroteBack.then(() => run(config, workspace, by, next, said || "Look at the attached files.", waiting.flatMap((m) => m.attachments), waiting.at(-1)?.effort, waiting.at(-1)?.model))
+        void wroteBack.then(() => run(config, workspace, by, next, said || "Look at the attached files.", waiting.flatMap((m) => m.attachments).slice(0, maxFilesPerMessage), waiting.at(-1)?.effort, waiting.at(-1)?.model))
           .catch((error) => console.warn("Code couldn't run the next turn:", error instanceof Error ? error.message : error));
       } catch (error) { console.warn("Code couldn't start the next turn:", error instanceof Error ? error.message : error); }
     }

@@ -8,3 +8,9 @@ import androidx.compose.ui.Modifier
  * [onReply] gets the menu's Copy, to take the selected words with.
  */
 expect fun Modifier.replyInTextMenu(onReply: (copy: () -> Unit) -> Unit): Modifier
+
+/**
+ * Puts Paste file in the writing box's own menu while a picture or file is copied, where the system
+ * draws that menu itself (Android); elsewhere the attach menu's Paste does it.
+ */
+expect fun Modifier.pasteFilesInTextMenu(canPaste: () -> Boolean, onPaste: () -> Unit): Modifier

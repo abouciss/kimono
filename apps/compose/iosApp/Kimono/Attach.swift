@@ -13,7 +13,7 @@ final class Attach: NSObject {
 
     func photos(_ done: @escaping ([IosPickedFile]) -> Void) {
         var config = PHPickerConfiguration()
-        config.selectionLimit = 10
+        config.selectionLimit = 20
         config.filter = .any(of: [.images, .videos])
         /* JPEG and H.264 rather than HEIC and HEVC, so anything that reads the file can. */
         config.preferredAssetRepresentationMode = .compatible
@@ -36,6 +36,42 @@ final class Attach: NSObject {
         picker.allowsMultipleSelection = true
         picker.delegate = self
         show(picker, done)
+    }
+
+    /// Whether a picture or file is copied. Only the kinds are looked at, which iOS doesn't count as pasting.
+    nonisolated static func pasteboardHasFiles() -> Bool {
+        let board = UIPasteboard.general
+        if board.hasImages { return true }
+        return board.types.contains { kind in
+            guard let type = UTType(kind) else { return false }
+            return !type.conforms(to: .text) && !type.conforms(to: .url) && type.conforms(to: .data)
+        }
+    }
+
+    /// The copied pictures and files, each saved into the cache; a picture copied with no file behind it becomes a PNG.
+    func pasted(_ done: @escaping ([IosPickedFile]) -> Void) {
+        let providers = UIPasteboard.general.itemProviders
+        guard !providers.isEmpty else { return done([]) }
+        let group = DispatchGroup()
+        var files = [IosPickedFile?](repeating: nil, count: providers.count)
+        for (i, provider) in providers.enumerated() {
+            let types = provider.registeredContentTypes.filter { !$0.conforms(to: .text) && !$0.conforms(to: .url) }
+            guard let type = types.first(where: { $0.conforms(to: .image) || $0.conforms(to: .movie) }) ?? types.first(where: { $0.conforms(to: .data) }) else { continue }
+            let suggested = provider.suggestedName
+            group.enter()
+            _ = provider.loadFileRepresentation(for: type) { url, _, _ in
+                defer { group.leave() }
+                guard let url else { return }
+                let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "") : url.pathExtension
+                let fallback = type.conforms(to: .image) ? "Pasted image" : "Pasted file"
+                let base = suggested ?? fallback
+                let to = Attach.place(ext.isEmpty || base.hasSuffix(".\(ext)") ? base : "\(base).\(ext)")
+                guard (try? FileManager.default.copyItem(at: url, to: to)) != nil else { return }
+                let file = Attach.picked(to)
+                DispatchQueue.main.async { files[i] = file }
+            }
+        }
+        group.notify(queue: .main) { done(files.compactMap { $0 }) }
     }
 
     private func show(_ picker: UIViewController, _ done: @escaping ([IosPickedFile]) -> Void) {

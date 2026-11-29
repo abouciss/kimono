@@ -648,7 +648,7 @@ fun NewChatScreen(code: Code, drive: Drive, platform: Platform, admin: Boolean, 
                     Row(verticalAlignment = Alignment.Bottom) {
                         val hold: (suspend () -> List<app.kimono.data.PickedFile>) -> Unit = { pick ->
                             scope.launch {
-                                pick().take(10 - held.size).forEach { f -> held += Held(f.name, f.size, file = f, failed = if (f.size > Code.LARGEST_ATTACHMENT) "Over 4 GB" else null) }
+                                pick().take(Code.MAX_FILES - held.size).forEach { f -> held += Held(f.name, f.size, file = f, failed = if (f.size > Code.LARGEST_ATTACHMENT) "Over 4 GB" else null) }
                             }
                         }
                         AttachMenu(
@@ -656,12 +656,14 @@ fun NewChatScreen(code: Code, drive: Drive, platform: Platform, admin: Boolean, 
                             onDrive = if (marks.driveApp != null || marks.spaces.isNotEmpty()) ({ choosing = true }) else null,
                             onPhotos = if (platform.photoPicker) ({ hold { platform.pickMedia() } }) else null,
                             onCamera = if (platform.camera) ({ hold { platform.takePhoto() } }) else null,
+                            onPaste = { hold { platform.pastedFiles() } }, canPaste = platform::clipboardHasFiles,
                         )
                         MessageField(
                             /* Writing a new chat makes its sandbox now, so its first message doesn't wait for it. */
                             code, prompt, { prompt = it.take(MAX_MESSAGE); if (!onProject && prompt.isNotBlank()) scope.launch { code.warmNew() } },
                             maxLines = 10,
                             onLongPaste = { said -> hold { listOf(PastedText(said, held.map { it.name })) } },
+                            onPasteFiles = { hold { platform.pastedFiles() } }, canPasteFiles = platform::clipboardHasFiles,
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp).focusRequester(field).padding(horizontal = 4.dp, vertical = 11.dp),
                             decorationBox = { inner -> Box { if (prompt.isEmpty()) Text(if (onProject) "Describe what you want" else "Ask anything", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() } },
                         )
@@ -677,7 +679,7 @@ fun NewChatScreen(code: Code, drive: Drive, platform: Platform, admin: Boolean, 
     }
     if (choosing) FromDriveSheet(drive, onDismiss = { choosing = false }) { nodes ->
         choosing = false
-        nodes.take(10 - held.size).forEach { held += Held(it.name, it.size, node = it.id) }
+        nodes.take(Code.MAX_FILES - held.size).forEach { held += Held(it.name, it.size, node = it.id) }
     }
 }
 
@@ -818,11 +820,17 @@ internal fun AccessChip(code: Code) {
  * Where the phone has its own photo picker ([onPhotos]), Photos and Files stand apart in the menu.
  */
 @Composable
-internal fun AttachMenu(onDevice: () -> Unit, onDrive: (() -> Unit)?, enabled: Boolean = true, onPhotos: (() -> Unit)? = null, onCamera: (() -> Unit)? = null) {
+internal fun AttachMenu(onDevice: () -> Unit, onDrive: (() -> Unit)?, enabled: Boolean = true, onPhotos: (() -> Unit)? = null, onCamera: (() -> Unit)? = null, onPaste: (() -> Unit)? = null, canPaste: () -> Boolean = { false }) {
     var open by remember { mutableStateOf(false) }
+    /* Paste is offered while a picture or file is copied, looked at as the menu opens. */
+    var pasteable by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { if (onDrive != null || onPhotos != null || onCamera != null) open = true else onDevice() }, enabled = enabled, modifier = Modifier.padding(vertical = 2.dp).size(40.dp)) { Icon(kimonoIcon("clip"), "Attach files") }
+        IconButton(onClick = {
+            pasteable = onPaste != null && canPaste()
+            if (onDrive != null || onPhotos != null || onCamera != null || pasteable) open = true else onDevice()
+        }, enabled = enabled, modifier = Modifier.padding(vertical = 2.dp).size(40.dp)) { Icon(kimonoIcon("clip"), "Attach files") }
         InkMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (pasteable && onPaste != null) InkMenuItem("Paste", icon = "paste", onClick = { open = false; onPaste() })
             if (onCamera != null) InkMenuItem("Camera", icon = "camera", onClick = { open = false; onCamera() })
             if (onPhotos != null) {
                 InkMenuItem("Photos", icon = "image", onClick = { open = false; onPhotos() })

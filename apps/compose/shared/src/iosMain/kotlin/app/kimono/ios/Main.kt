@@ -69,6 +69,10 @@ interface IosHost {
     fun hasCamera(): Boolean
     /** One photo from the camera, saved as a JPEG somewhere the app can read; empty if cancelled. */
     fun takePhoto(done: (List<IosPickedFile>) -> Unit)
+    /** Whether a picture or file is copied (asked without reading it, so iOS shows no paste notice). */
+    fun pasteboardHasFiles(): Boolean
+    /** The copied pictures and files, saved somewhere the app can read; empty when there are none. */
+    fun pastedFiles(done: (List<IosPickedFile>) -> Unit)
     /** Up to [max] bytes of the file at [path], from [offset]. */
     fun readFile(path: String, offset: Long, max: Int): NSData
     /** Hands a picked file to iOS's background uploads; the file is moved, not copied. */
@@ -184,6 +188,10 @@ private class IosPlatform(private val host: IosHost) : Platform {
     override val camera: Boolean get() = host.hasCamera()
     override suspend fun takePhoto(): List<PickedFile> =
         suspendCancellableCoroutine<List<IosPickedFile>> { waiting -> host.takePhoto { waiting.resume(it) } }
+            .map { IosFile(it.path, it.name, it.size, it.mimeType, host) }
+    override fun clipboardHasFiles(): Boolean = host.pasteboardHasFiles()
+    override suspend fun pastedFiles(): List<PickedFile> =
+        suspendCancellableCoroutine<List<IosPickedFile>> { waiting -> host.pastedFiles { waiting.resume(it) } }
             .map { IosFile(it.path, it.name, it.size, it.mimeType, host) }
     override val uploads: Uploads = IosUploads(host)
     override val canRecord = true

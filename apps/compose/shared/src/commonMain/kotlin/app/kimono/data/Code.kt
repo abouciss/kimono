@@ -912,6 +912,8 @@ class Code(private val session: Session, private val platform: Platform? = null)
         private const val STATE = "kimono.ai.state"
         /** Up to this a file is attached as it is; past it, through the chat's Drive folder. */
         const val MAX_ATTACHMENT = 20L * 1024 * 1024
+        /** The most files one message carries. */
+        const val MAX_FILES = 20
         const val LARGEST_ATTACHMENT = 4L * 1024 * 1024 * 1024
         const val APP_ID = "kimono-code"
     }

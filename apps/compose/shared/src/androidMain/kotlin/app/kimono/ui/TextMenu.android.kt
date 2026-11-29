@@ -22,3 +22,11 @@ actual fun Modifier.replyInTextMenu(onReply: (copy: () -> Unit) -> Unit): Modifi
             }
         }
 }
+
+private object PasteFileKey
+
+/* Beside the menu's Paste, which only takes words: a copied screenshot or file goes in as an attachment. */
+actual fun Modifier.pasteFilesInTextMenu(canPaste: () -> Boolean, onPaste: () -> Unit): Modifier =
+    appendTextContextMenuComponents {
+        if (canPaste()) item(PasteFileKey, "Paste file") { onPaste(); close() }
+    }
