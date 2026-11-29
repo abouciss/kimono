@@ -74,6 +74,7 @@ object MusicRoutes {
     fun artist(key: String) = "music/artist/${Music.idOf(key)}"
     fun album(key: String) = "music/album/${Music.idOf(key)}"
     fun song(key: String) = "music/song/${Music.idOf(key)}"
+    fun like(key: String) = "music/like/${Music.idOf(key)}"
     fun playlist(id: String) = "music/playlist/$id"
     fun party(id: String) = "music/party/$id"
     fun genre(id: Int) = "music/genre/$id"
@@ -190,6 +191,8 @@ private val glyphs = mapOf(
     "up" to "M7.5 10.5v9.5H4.5v-9.5h3Zm0 0 3.8-6.6c1.8 0 2.8 1.3 2.4 3L13 10h5a2 2 0 0 1 2 2.4l-1.2 6A2.2 2.2 0 0 1 16.6 20H7.5",
     "together" to "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M13.5 14.6c.8-.4 1.6-.6 2.5-.6 2.7 0 4.9 2 5.5 5",
     "downloaded" to "M12 3v12M7 10.5 12 15.5l5-5M5 20h14",
+    "infinity" to "M12 12c-2-2.7-3.6-4-5.5-4a4 4 0 0 0 0 8c1.9 0 3.5-1.3 5.5-4Zm0 0c2 2.7 3.6 4 5.5 4a4 4 0 0 0 0-8c-1.9 0-3.5 1.3-5.5 4Z",
+    "grip" to "M5 9h14M5 15h14",
 )
 
 /** Music's own marks (play, pause, skip, shuffle…), drawn with the same round brush as Kimono's icons. */
@@ -425,6 +428,7 @@ fun SongMenu(player: MusicPlayer, track: Track, go: MusicGo, onDismiss: () -> Un
         InkMenuItem("Play next", { player.playNext(listOf(track)); onDismiss() }, icon = "play")
         InkMenuItem("Add to queue", { player.addToQueue(listOf(track)); onDismiss() }, icon = "plus")
         InkMenuItem("Add to playlist", { adding = true }, icon = "list")
+        InkMenuItem("More like this", { onDismiss(); go(MusicRoutes.like(track.key)) }, icon = "spark")
         InkMenuItem(keepLabel, { keepDo(); onDismiss() }, icon = keepIcon)
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
         InkMenuItem("Go to song", { onDismiss(); go(MusicRoutes.song(track.key)) }, icon = "go")

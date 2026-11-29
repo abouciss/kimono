@@ -452,6 +452,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             composable("music/downloads") { AppAccentTheme(gold) { app.kimono.screens.MusicDownloadsScreen(player, remember { platform.freeBytes() }, ::musicGo) { nav.popBackStack() } } }
             composable("music/artist/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicArtistScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/album/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicAlbumScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
+            composable("music/like/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicLikeScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/song/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicSongScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/playlist/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicPlaylistScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/genre/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicGenreScreen(player, b.arguments?.read { getStringOrNull("id") }?.toIntOrNull() ?: 0, ::musicGo) { nav.popBackStack() } } }

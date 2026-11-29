@@ -119,8 +119,54 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     init {
         audio?.events = this
         scope.launch {
+            if (platform.readKept(AUTOPLAY) == "off") autoplay = false
             platform.readKept(PLACES)?.let { kept -> app.kimono.data.attempt { placesJson.decodeFromString<List<app.kimono.data.RecentPlace>>(kept) }.onSuccess { if (places.isEmpty()) places = it } }
         }
+    }
+
+    /**
+     * Infinite play (Apple Music's Autoplay): when the queue runs out, songs like the last one carry on.
+     * [suggested] are the ones lined up to come next, shown under Up next while it's on.
+     */
+    var autoplay by mutableStateOf(true); private set
+    private var suggested by mutableStateOf<List<Track>>(emptyList())
+    private var suggestedFor by mutableStateOf<String?>(null)
+    /** What Autoplay has lined up after the queue, while it still follows on from the queue's last song. */
+    val lined: List<Track> get() = if (autoplay && suggestedFor != null && suggestedFor == tracks.lastOrNull()?.key) suggested else emptyList()
+
+    fun toggleAutoplay() {
+        autoplay = !autoplay
+        val on = autoplay
+        scope.launch { platform.keep(AUTOPLAY, if (on) null else "off") }
+        if (on) suggest() else { suggested = emptyList(); suggestedFor = null }
+    }
+
+    /** Lines up songs like the queue's last, once only a couple are left to play. */
+    private fun suggest() {
+        if (!autoplay || party != null || repeat != "off" || offline) return
+        val list = tracks
+        if (list.isEmpty() || list.size - index - 1 > 3) { suggested = emptyList(); suggestedFor = null; return }
+        val last = list.last()
+        if (suggestedFor == last.key) return
+        suggestedFor = last.key
+        suggested = emptyList()
+        scope.launch {
+            app.kimono.data.attempt { music.radio(last.key, list.map { it.key }) }
+                .onSuccess { more -> if (suggestedFor == last.key) suggested = more.take(25) }
+                .onFailure { if (suggestedFor == last.key) suggestedFor = null }
+        }
+    }
+
+    /** Plays one of the songs Autoplay lined up: they join the queue up to it, and it plays. */
+    fun playSuggested(at: Int) {
+        val more = lined
+        if (at !in more.indices) return
+        val last = tracks.lastOrNull()
+        val start = tracks.size
+        tracks = tracks + more
+        suggested = emptyList(); suggestedFor = null
+        last?.let { source = QueueSource("radio", it.key, "Like ${it.title}") }
+        jump(start + at)
     }
 
     /** Playlists and albums you played from lately, newest first: Listen again shows them beside the songs. */
@@ -309,6 +355,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     private fun upcoming() {
         val next = tracks.drop(index + 1).take(2).map { it.key }.filter { !downloads.here(it) }
         if (next.isNotEmpty()) scope.launch { music.ready(next) }
+        suggest()
     }
 
     fun toggle() {
@@ -369,7 +416,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (tracks.isEmpty()) { play(list); return }
         tracks = tracks.take(index + 1) + list + tracks.drop(index + 1)
         say(if (list.size == 1) "Playing next" else "${list.size} songs play next")
-        save()
+        save(); suggest()
     }
 
     fun addToQueue(list: List<Track>) {
@@ -377,7 +424,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (tracks.isEmpty()) { play(list); return }
         tracks = tracks + list
         say(if (list.size == 1) "Added to the queue" else "${list.size} songs added to the queue")
-        save()
+        save(); suggest()
     }
 
     fun remove(at: Int) {
@@ -385,7 +432,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (at !in tracks.indices || at == index) return
         tracks = tracks.filterIndexed { i, _ -> i != at }
         if (at < index) index -= 1
-        save()
+        save(); suggest()
     }
 
     fun move(from: Int, to: Int) {
@@ -401,7 +448,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
             else -> index
         }
         tracks = list
-        save()
+        save(); suggest()
     }
 
     fun toggleShuffle() {
@@ -435,9 +482,12 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         }
         if (i + 1 < list.size) { index = i + 1; load(list[i + 1], true); upcoming(); save(); return }
         if (repeat == "all" && list.isNotEmpty()) { index = 0; load(list[0], true); save(); return }
-        /* The end of the queue: carry on with songs like the last one. */
+        /* The end of the queue: with infinite play on, carry on with songs like the last one. */
         val lastSong = list.getOrNull(i) ?: return
-        val more = runCatching { music.radio(lastSong.key, list.map { it.key }) }.getOrNull()
+        if (!autoplay) { audio?.pause(); say("That's the end of the queue."); return }
+        val ready = suggested.takeIf { suggestedFor == lastSong.key && it.isNotEmpty() }
+        suggested = emptyList(); suggestedFor = null
+        val more = ready ?: runCatching { music.radio(lastSong.key, list.map { it.key }) }.getOrNull()
         if (more.isNullOrEmpty()) { audio?.pause(); if (more == null) say("Nothing more to play right now."); return }
         tracks = list + more
         source = QueueSource("radio", lastSong.key, "Like ${lastSong.title}")
@@ -521,4 +571,5 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
 }
 
 private const val PLACES = "kimono.music.places"
+private const val AUTOPLAY = "kimono.music.autoplay"
 private val placesJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }

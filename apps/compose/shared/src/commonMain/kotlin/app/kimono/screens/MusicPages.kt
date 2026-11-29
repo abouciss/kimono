@@ -396,6 +396,37 @@ fun MusicMixScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Uni
     }
 }
 
+/* ── More like a song ──────────────────────────────────────────────────── */
+
+/**
+ * Songs like one you chose, from its menu: the server's radio for it (Last.fm's similar songs found on
+ * Deezer, or the artist's radio without a Last.fm key), laid out as a playlist headed by the song itself,
+ * to play from the top, shuffle, or pick from.
+ */
+@Composable
+fun MusicLikeScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Unit) {
+    val key = Music.keyOf(id)
+    val seed = remember(key) { player.queue.firstOrNull { it.key == key } }
+    var page by remember(key) { mutableStateOf<TrackPage?>(null) }
+    LaunchedEffect(key) { if (seed == null) app.kimono.data.attempt { player.music.track(key) }.onSuccess { page = it } }
+    val song = seed ?: page?.track
+    val (found, problem, retry) = loaded("like:$key", null) { player.music.radio(key, listOf(key)).filter { it.key != key } }
+    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("", onBack = back) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 24.dp)) {
+            item {
+                Head({ Cover(song?.cover, 200.dp, corner = 12.dp) }, "More like this", song?.title ?: "Songs like this",
+                    when { found != null -> "${found.size} songs like ${song?.byline ?: "it"}"; song != null -> song.byline; else -> "" })
+            }
+            val list = found
+            if (list == null) { item { if (problem != null) MusicProblem(problem, retry) else MusicLoading() }; return@LazyColumn }
+            if (list.isEmpty()) { item { MusicProblem("Nothing like it turned up. Try another song.", retry) }; return@LazyColumn }
+            val src = QueueSource("radio", key, "Like ${song?.title ?: "this"}")
+            item { PlayAll(player, list, src, Modifier.padding(vertical = 12.dp)) }
+            itemsIndexed(list, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.play(list, i, src) }, go) }
+        }
+    }
+}
+
 /* ── A listen party, by its link ───────────────────────────────────────── */
 
 @Composable

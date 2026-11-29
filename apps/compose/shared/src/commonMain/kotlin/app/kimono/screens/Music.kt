@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -98,7 +99,7 @@ fun MusicHomeScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go
         home?.let { h ->
             item(key = "quick") { QuickBanners(player, h, go) }
             val personal = h.listenAgain.size >= 6
-            if (personal) item(key = "again") { ListenAgain(player, h.listenAgain.filter { player.ratingOf("track", it.key) != "down" }, me, firstName) }
+            if (personal) item(key = "again") { ListenAgain(player, h.listenAgain.filter { player.ratingOf("track", it.key) != "down" }, me, firstName, go) }
             else if (h.jumpBack.size > 1) item {
                 Shelf("Jump back in") { items(h.jumpBack.take(12), key = { "jb" + it.key }) { t -> SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.play(h.jumpBack, h.jumpBack.indexOf(t), QueueSource("history", "recent", "Played lately")) } } }
             }
@@ -280,8 +281,10 @@ private fun QuickBanner(q: Quick, modifier: Modifier) {
  * Your top three carry a seal with their place.
  */
 @Composable
-private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono.data.AccountProfile?, firstName: String?) {
+private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono.data.AccountProfile?, firstName: String?, go: MusicGo) {
     val source = QueueSource("history", "most", "Listen again")
+    var held by remember { mutableStateOf<Track?>(null) }
+    held?.let { t -> SongMenu(player, t, go) { held = null } }
     Column(Modifier.padding(top = 24.dp)) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Portrait(me?.picture, me?.name, me?.username, 36.dp)
@@ -309,7 +312,7 @@ private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { t ->
                             val i = tracks.indexOf(t)
-                            AgainTile(t, i, player.current?.key == t.key, player.playing, Modifier.weight(1f)) {
+                            AgainTile(t, i, player.current?.key == t.key, player.playing, Modifier.weight(1f), onHold = { held = t }) {
                                 if (player.current?.key == t.key) player.toggle() else player.play(tracks, i, source)
                             }
                         }
@@ -331,9 +334,10 @@ private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono
 }
 
 @Composable
-private fun AgainTile(t: Track, place: Int, now: Boolean, playing: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun AgainTile(t: Track, place: Int, now: Boolean, playing: Boolean, modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
     val press by animateFloatAsState(if (now) 1f else 0f, spring(dampingRatio = .6f, stiffness = 300f), label = "now")
-    Column(modifier.clickable(onClick = onClick)) {
+    /* A tap plays it; holding it brings up its menu, as a song in a list does. */
+    Column(modifier.combinedClickable(onClick = onClick, onLongClick = onHold)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             Box(Modifier.fillMaxSize().graphicsLayer { val s = 1f - press * .04f; scaleX = s; scaleY = s }.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer)) {
                 if (t.cover != null) AsyncImage(model = t.cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
