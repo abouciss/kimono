@@ -1,0 +1,110 @@
+name: PR build
+
+# Builds what a pull request touches: the Android apps when apps/compose
+# changes, the Portal when it (or the packages it uses) changes, the Go CLI
+# and reconciler when they change. "Checks passed" is the one check main
+# requires: it waits on the others and passes when each one passed or wasn't
+# needed, so a PR that touches only the Portal isn't held up by Android.
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.diff.outputs.android }}
+      portal: ${{ steps.diff.outputs.portal }}
+      go: ${{ steps.diff.outputs.go }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          files=$(git diff --name-only "$BASE"..."$HEAD")
+          printf '%s\n' "$files"
+          has() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
+          # A change to CI itself builds everything.
+          ci='^\.github/workflows/pr-build\.yml$'
+          {
+            echo "android=$(has "^apps/compose/|$ci")"
+            echo "portal=$(has "^(apps/portal/|packages/|patches/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|Dockerfile\.portal$)|$ci")"
+            echo "go=$(has "^(cli/|infra/|scripts/|go\.(mod|sum)$|[^/]+\.go$|Dockerfile\.reconciler$|apps/portal/public/)|$ci")"
+          } >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android build
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/compose
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      # Debug builds sign with the debug key: no release key is needed here.
+      - run: ./gradlew --no-daemon :androidApp:assembleDebug :watchAndroid:assembleDebug
+
+  portal:
+    name: Server build (Portal)
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # next build type-checks too.
+      - run: pnpm --filter @kimono/portal build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  go:
+    name: Server build (Go)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go test ./...
+
+  done:
+    name: Checks passed
+    needs: [changes, android, portal, go]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "A build didn't pass."; exit 1 ;; esac
+          done
