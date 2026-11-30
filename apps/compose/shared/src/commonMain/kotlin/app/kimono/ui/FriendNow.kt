@@ -31,43 +31,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kimono.data.FriendActivity
 import app.kimono.screens.Bars
-import app.kimono.screens.Record
 import app.kimono.theme.Kata
-import coil3.compose.AsyncImage
 
 /** Whether a friend's activity is on right now, so their portrait shows it. */
 fun FriendActivity.isLiveNow() = live && (kind == "listening" || kind == "watching")
 
-/** What a face shows on its corner: the record (with the album for its label) or a screen (the still, how far). */
-data class OnNow(val kind: String, val art: String?, val progress: Double? = null)
-
 /** An activity as what its face shows, its pictures on [server] when they're the Portal's own. */
 fun FriendActivity.onNow(server: String?): OnNow? = if (!isLiveNow()) null else OnNow(kind, (if (kind == "listening") cover else wide ?: cover)?.let { u -> if (u.startsWith("/") && server != null) server.trimEnd('/') + u else u }, progress)
-
-/**
- * 今 A friend's face, the same in every app: their portrait, and while they're
- * on something, a moss ring and the thing itself on its corner (listening, the
- * record turning; watching, a small screen with the still and how far). Each
- * row sets it in its own tile; the web draws the same (apps/portal components/friend-now.tsx).
- */
-@Composable
-fun FriendFace(picture: String?, name: String?, username: String, now: OnNow?, size: Dp = 60.dp, behind: Color = MaterialTheme.colorScheme.surface) {
-    Box(Modifier.size(size)) {
-        if (now == null) Portrait(picture, name, username, size)
-        else Box(Modifier.fillMaxSize().border(2.dp, Kata.moss, CircleShape).padding(size * .06f)) { Portrait(picture, name, username, size * .88f) }
-        if (now?.kind == "listening") Box(Modifier.align(Alignment.BottomEnd).offset(x = size * .13f, y = size * .1f).size(size * .53f).clip(CircleShape).background(behind), contentAlignment = Alignment.Center) {
-            Record(now.art, live = true, size = size * .47f, label = Kata.suo)
-        } else if (now != null) Box(
-            Modifier.align(Alignment.BottomEnd).offset(x = size * .2f, y = size * .07f).width(size * .7f).height(size * .45f).clip(RoundedCornerShape(5.dp)).background(behind).padding(2.dp)
-                .clip(RoundedCornerShape(4.dp)).background(Color(0xFF0D0B0A)),
-        ) {
-            now.art?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            Box(Modifier.align(Alignment.BottomCenter).padding(start = 3.dp, end = 3.dp, bottom = 2.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = .3f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth((now.progress ?: 0.0).toFloat().coerceIn(0f, 1f)).background(Color.White))
-            }
-        }
-    }
-}
 
 /** The little moss bars and the title, under a name. */
 @Composable
@@ -86,7 +56,7 @@ fun FriendNow(a: FriendActivity, server: String?, onOpen: () -> Unit, modifier: 
         modifier.width(80.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onOpen).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FriendFace(pic, a.from.name, a.from.username, a.onNow(server), size)
+        Portrait(pic, a.from.name, a.from.username, size, now = a.onNow(server))
         Text(a.from.name.substringBefore(' ').ifBlank { a.from.username }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         NowLine(a.title)
     }

@@ -1100,7 +1100,7 @@ function EpisodeList({ friends, episodes, ep, bySeason, season, continuous, prog
 
 function Face({ person, state }: { person: Person; state?: "loading" | "ready" | "buffering" }) {
   const label = `${person.name}${state === "buffering" ? " (buffering)" : state === "loading" ? " (getting ready)" : ""}`;
-  return <Portrait name={person.name} username={person.username} picture={person.picture} tint title={label} className={cx("kw-face-s", state && state !== "ready" && "kw-wait-ring")} />;
+  return <Portrait name={person.name} username={person.username} picture={person.picture} title={label} className={cx("kw-face-s", state && state !== "ready" && "kw-wait-ring")} />;
 }
 
 /** "Waiting for Sami…": who the party is holding for, and a way to go on without them. */

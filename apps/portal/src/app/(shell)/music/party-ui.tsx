@@ -248,7 +248,7 @@ function PartyDock() {
       </header>
       <div className="km-party-people">
         {here.map((x) => <span key={x.username} className={cx("km-party-person", v.members.find((m) => m.username === x.username)?.state === "loading" && "km-loading-person")} title={x.name}>
-          <InkPortraitFrame seed={x.username} weight={3}><Portrait name={x.name} username={x.username} picture={x.picture} size={40} /></InkPortraitFrame>
+          <Portrait name={x.name} username={x.username} picture={x.picture} size={40} />
           <small>{x.username === p.you.username ? "You" : x.name.split(/\s+/)[0]}</small>
         </span>)}
         <button type="button" className="km-party-add" onClick={() => setInviting(true)} aria-label="Ask friends along"><Icon name="add" /><small>Invite</small></button>

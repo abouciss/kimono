@@ -107,7 +107,7 @@ private fun PeopleGroup(people: List<FriendPerson>, detail: (FriendPerson) -> St
                 onClick = { onOpen?.invoke(p) },
                 shapes = ListItemDefaults.segmentedShapes(index, people.size),
                 colors = segmentColors(),
-                leadingContent = { app.kimono.ui.FriendFace(p.picture, p.name, p.username, now[p.username]?.onNow(server), 44.dp, MaterialTheme.colorScheme.surfaceContainer) },
+                leadingContent = { Portrait(p.picture, p.name, p.username, 44.dp, now = now[p.username]?.onNow(server), behind = MaterialTheme.colorScheme.surfaceContainer) },
                 supportingContent = now[p.username]?.let { a -> { app.kimono.ui.NowLine(a.title) } } ?: detail(p)?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                 trailingContent = trailing?.let { { it(p) } } ?: if (onOpen != null) ({ Icon(kimonoIcon("go"), null, modifier = Modifier.size(18.dp)) }) else null,
             ) { Text(p.name.ifBlank { p.username }, style = MaterialTheme.typography.bodyLarge) }

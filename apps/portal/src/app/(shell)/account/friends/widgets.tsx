@@ -505,7 +505,7 @@ function Friends({ w, d }: { w: Widget; d: BoardData }) {
   return <div className="wg-card wg-friends">
     {kicker}
     <span className="wg-faces">{d.friends.slice(0, n).map((f) => <Crossing key={f.username} kind="kakejiku" href={`/account/people/${encodeURIComponent(f.username)}`} title={f.name || f.username} className="wg-friend">
-      <InkPortraitFrame seed={f.username} weight={3}><Portrait name={f.name} username={f.username} picture={f.picture} size={40} /></InkPortraitFrame>
+      <Portrait name={f.name} username={f.username} picture={f.picture} size={40} />
       {w.size !== "s" ? <small>{first(f.name || f.username)}</small> : null}
     </Crossing>)}{d.friends.length > n ? <Crossing kind="kakejiku" href="/account/friends" className="wg-friend wg-friend-more"><b>+{d.friends.length - n}</b></Crossing> : null}</span>
     {more}

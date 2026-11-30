@@ -1,6 +1,5 @@
 "use client";
 
-import { FriendFace } from "@/components/friend-now";
 import { Crossing, useCrossTo } from "@/components/crossing";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -91,7 +90,7 @@ export function HomeView() {
   return <div className="km-page km-home">
     <header className="km-hello">
       <Crossing kind="kakejiku" href="/music/you" className="km-hello-you" aria-label="Your music">
-        <InkPortraitFrame seed={p.you.username} weight={4}><Portrait name={p.you.name} username={p.you.username} picture={p.you.picture} size={56} /></InkPortraitFrame>
+        <Portrait name={p.you.name} username={p.you.username} picture={p.you.picture} size={56} />
       </Crossing>
       <h1 className="km-hello-title">{greeting()}, {first}</h1>
     </header>
@@ -215,7 +214,7 @@ function FriendsListening({ friends }: { friends: FriendListening[] }) {
     <Carousel label="Friends listening" className="km-friends-row">
       {friends.map((f) => <div key={f.username} className={cx("km-friend", f.live && "km-live")}>
         <Crossing kind="kakejiku" href={`/account/people/${encodeURIComponent(f.username)}`} className="km-friend-who">
-          {f.live ? <FriendFace person={f} size={44} now={{ kind: "listening", art: f.track.album?.cover ?? null }} /> : <InkPortraitFrame seed={f.username} weight={3}><Portrait name={f.name} username={f.username} picture={f.picture} size={44} /></InkPortraitFrame>}
+          <Portrait name={f.name} username={f.username} picture={f.picture} size={52} now={f.live ? { kind: "listening", art: f.track.album?.cover ?? null } : null} />
           <span className="km-friend-name"><b>{f.name.split(/\s+/)[0]}</b><small>{f.live ? <><span className="km-live-dot" />Listening now</> : ago(f.at)}</small></span>
         </Crossing>
         <button type="button" className="km-friend-song" onClick={() => p.play([f.track], 0, { kind: "friend", id: f.username, title: `${f.name.split(/\s+/)[0]}'s pick` })} aria-label={`Play ${f.track.title}`}>
@@ -484,7 +483,7 @@ export function PlaylistView({ id }: { id: string }) {
       ]} /> : null}
     </Head>
     {role === "invited" ? <div className="km-pl-invite">
-      {data.owner ? <InkPortraitFrame seed={data.owner.username} weight={3}><Portrait name={data.owner.name} username={data.owner.username} picture={data.owner.picture} size={40} /></InkPortraitFrame> : null}
+      {data.owner ? <Portrait name={data.owner.name} username={data.owner.username} picture={data.owner.picture} size={40} /> : null}
       <p><b>{data.owner?.name.split(" ")[0] ?? "A friend"}</b> asked you onto this playlist: add, move and take out songs together.</p>
       <Seal tone="quiet" compact onClick={() => void leave()}>No thanks</Seal>
       <Seal compact onClick={() => void change({ join: true }, "That didn't go through.")}>Join</Seal>
@@ -516,7 +515,7 @@ function ShareSheet({ data, onClose, onChange }: { data: PlaylistPage; onClose: 
         : <ul className="km-share-list">{friends.map((f) => {
           const m = members.get(f.username);
           return <li key={f.username}>
-            <InkPortraitFrame seed={f.username} weight={3}><Portrait name={f.name} username={f.username} picture={f.picture} size={36} /></InkPortraitFrame>
+            <Portrait name={f.name} username={f.username} picture={f.picture} size={36} />
             <span><b>{f.name}</b><small>{m ? (m.joined ? "On it with you" : "Asked") : `@${f.username}`}</small></span>
             {m ? <Seal tone="quiet" compact onClick={() => void onChange({ drop: f.username }, "That didn't go through.")}>{m.joined ? "Remove" : "Take back"}</Seal>
               : <Seal compact onClick={() => void onChange({ invite: f.username }, "They weren't asked.")}>Ask</Seal>}
@@ -585,7 +584,7 @@ export function YouView() {
   return <div className="km-page km-you">
     {bringing ? <ImportSheet open={opened} onClose={() => { setBringing(false); if (back) window.history.replaceState(null, "", "/music/you"); }} /> : null}
     <header className="km-head km-you-head">
-      <div className="km-head-art km-you-portrait"><InkPortraitFrame seed={p.you.username} weight={5}><Portrait name={p.you.name} username={p.you.username} picture={p.you.picture} size={180} /></InkPortraitFrame></div>
+      <div className="km-head-art km-you-portrait"><Portrait name={p.you.name} username={p.you.username} picture={p.you.picture} size={180} /></div>
       <div className="km-head-text">
         <span className="k-label">Your music</span>
         <h1 className="km-head-title">{p.you.name}</h1>

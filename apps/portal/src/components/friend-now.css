@@ -1,5 +1,5 @@
 /* ── 今 A friend, on something right now, the size of their portrait (components/friend-now.tsx) ── */
-.k-now { --now-size: 64px; box-sizing: border-box; flex: none; width: 88px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 2px; padding: 10px 4px; border-radius: 20px; color: inherit; text-decoration: none; transition: background-color var(--k-t-state, .15s) var(--k-ease-settle, ease-out); }
+.k-now { --now-size: 64px; box-sizing: border-box; flex: none; width: 88px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; gap: 2px; padding: 10px 4px; border-radius: 20px; color: inherit; text-decoration: none; transition: background-color var(--k-t-state, .15s) var(--k-ease-settle, ease-out); }
 .k-now:hover { background: var(--k-container); }
 .k-now:focus-visible { outline: 3px solid var(--k-accent); outline-offset: 2px; }
 .k-now-face { --now-size: 64px; position: relative; flex: none; display: block; width: var(--now-size); height: var(--now-size); border-radius: 50%; }

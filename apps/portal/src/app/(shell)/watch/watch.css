@@ -978,3 +978,7 @@
 .kw .kw-track .kw-wave .k-wave-part{color:#f3e7e2}
 .kw .kw-track .kw-knob{width:6px;height:24px;margin:-12px 0 0 -3px;border-radius:3px;transform:none}
 .kw .kw-scrub:hover .kw-knob,.kw .kw-scrub.kw-drag .kw-knob{transform:scaleY(1.15)}
+
+/* Profile tiles wear the house portrait (components/portrait), filling the tile on its own colour. */
+.kw .kw-face .portrait,.kw .kw-avatar .portrait{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;box-shadow:none;background:transparent;color:inherit;font:inherit}
+.kw .kw-avatar{position:relative;overflow:hidden}

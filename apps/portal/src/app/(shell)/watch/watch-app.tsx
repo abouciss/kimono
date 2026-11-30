@@ -8,7 +8,7 @@ import { AppLockup, KimonoBranch } from "@kimono/ui";
 import { Crossing, useCrossTo } from "@/components/crossing";
 import { LineIcon } from "@/components/line-icon";
 import { circleSettled, placeReady } from "@/components/immersive";
-import { cx, faceOf, initial, Spinner, Toast, watchId, WatchBloom, WatchContext, type Marks, type Watch } from "./bits";
+import { cx, faceOf, Spinner, Toast, watchId, WatchBloom, WatchContext, type Marks, type Watch } from "./bits";
 import { FriendsPage, FriendsRow, JoinAsks } from "./friends";
 import { HomePage } from "./home";
 import { Icon } from "./icons";
@@ -298,9 +298,7 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
             {household.map((p) => <button key={p.username} className={cx(picking === p.username && "kw-loading", p.username !== me.username && "kw-other")} onClick={() => pick(p)}>
               <span className="kw-face" style={{ background: faceOf(p.username) }}>
                 {picking === p.username ? <Spinner color="currentColor" label="Opening" className="kw-face-wait" />
-                  : p.picture
-                    // eslint-disable-next-line @next/next/no-img-element -- the Portal's own portrait
-                    ? <img src={p.picture} alt="" /> : initial(p)}
+                  : <Portrait name={p.name} username={p.username} picture={p.picture} size={132} frame={false} />}
               </span>
               <span className="kw-name">{p.name.split(" ")[0] || p.username}</span>
             </button>)}
@@ -378,9 +376,7 @@ function AccountMenu({ profile, people, parties, onJoin, onSwitch, phoneApp }: {
   const personOf = (u: string) => people.find((x) => x.username.toLowerCase() === u.toLowerCase());
   return <div className="kw-sdrop kw-account" ref={box}>
     <button className="kw-avatar" aria-label="Account" aria-haspopup="menu" aria-expanded={open} style={{ background: faceOf(profile.username), overflow: "hidden", padding: 0 }} onClick={() => (open ? close() : setOpen(true))}>
-      {profile.picture
-        // eslint-disable-next-line @next/next/no-img-element -- the Portal's own portrait
-        ? <img src={profile.picture} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initial(profile)}
+      <Portrait name={profile.name} username={profile.username} picture={profile.picture} size={32} frame={false} />
     </button>
     {live.length ? <i className="kw-live-dot" aria-hidden="true" /> : null}
     {open ? <div className={cx("kw-smenu kw-amenu", shown && "kw-on")} role="menu">

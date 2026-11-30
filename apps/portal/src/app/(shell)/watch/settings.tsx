@@ -1,5 +1,6 @@
 "use client";
 
+import { Portrait } from "@/components/portrait";
 import { PageHeader } from "@kimono/ui";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { deviceOf, languageName, languages, qualities, saveQuality, savedQuality, watchApi, type Prefs } from "./api";
@@ -62,9 +63,7 @@ export function SettingsPage({ me, onSwitch, signOut }: { me: Person; onSwitch: 
     {!prefs ? <div className="kw-set-wait">{Array.from({ length: 6 }, (_, i) => <div key={i} className="kw-sk kw-sk-line" style={{ height: 44 }} />)}</div> : <div className="kw-set-split">
       <nav className="kw-set-nav" aria-label="Settings">
         <div className="kw-set-me">
-          <span className="kw-avatar kw-avatar-lg" aria-hidden="true">{me.picture
-            // eslint-disable-next-line @next/next/no-img-element -- the Portal's own portrait
-            ? <img src={me.picture} alt="" /> : (me.name.trim() || me.username).charAt(0).toUpperCase()}</span>
+          <span className="kw-avatar kw-avatar-lg" aria-hidden="true"><Portrait name={me.name} username={me.username} picture={me.picture} size={56} frame={false} /></span>
           <div><b>{me.name}</b><span>{me.username}</span></div>
         </div>
         {groups.map((g) => <button key={g.id} className="kw-set-group" aria-current={shown === g.id ? "page" : undefined} onClick={() => setOpen(g.id)}>
@@ -122,9 +121,7 @@ export function SettingsPage({ me, onSwitch, signOut }: { me: Person; onSwitch: 
           <Row label="Friends on Home" done={ticked === "friendsOnHome"} inline><Toggle checked={prefs.friendsOnHome !== false} onChange={(v) => save("friendsOnHome", { friendsOnHome: v })} /></Row>
         </> : <>
           <div className="kw-set-me kw-set-me-pane">
-            <span className="kw-avatar kw-avatar-lg" aria-hidden="true">{me.picture
-              // eslint-disable-next-line @next/next/no-img-element -- the Portal's own portrait
-              ? <img src={me.picture} alt="" /> : (me.name.trim() || me.username).charAt(0).toUpperCase()}</span>
+            <span className="kw-avatar kw-avatar-lg" aria-hidden="true"><Portrait name={me.name} username={me.username} picture={me.picture} size={56} frame={false} /></span>
             <div><b>{me.name}</b><span>{me.username}</span></div>
           </div>
           <div className="kw-set-actions">

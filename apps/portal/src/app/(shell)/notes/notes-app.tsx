@@ -590,8 +590,7 @@ function FolderRow({ kind, id, name, depth, mark, faces, arriving, here, count, 
 function Faces({ usernames, people, size, most = 2 }: { usernames: string[]; people: Record<string, Person>; size: number; most?: number }) {
   return <span className={cx("nt-faces", size < 30 && "is-small")} style={{ "--s": `${size}px` } as React.CSSProperties}>
     {usernames.slice(0, most).map((u) => {
-      const face = <Face name={people[u.toLowerCase()]?.name} username={u} picture={people[u.toLowerCase()]?.picture} size={size < 30 ? size : Math.round(size * .82)} />;
-      return <span key={u} className="nt-face">{size < 30 ? face : <InkPortraitFrame seed={u} weight={4}>{face}</InkPortraitFrame>}</span>;
+      return <span key={u} className="nt-face"><Face name={people[u.toLowerCase()]?.name} username={u} picture={people[u.toLowerCase()]?.picture} size={size} /></span>;
     })}
   </span>;
 }
