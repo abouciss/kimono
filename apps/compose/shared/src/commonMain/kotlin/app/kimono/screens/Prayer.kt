@@ -768,6 +768,7 @@ private fun PlaceSheet(prayers: Prayers, platform: Platform, mine: PrayerMine?, 
                 }
             })
             Problem(problem)
+            if ((looking || locating) && problem == null) SlowNote()
             val list = found
             if (list != null) {
                 if (list.isEmpty() && !looking) Text("Not added here yet. Paste its Mawaqit or MasjidBox link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -788,6 +789,14 @@ private fun PlaceSheet(prayers: Prayers, platform: Platform, mine: PrayerMine?, 
             }
         }
     }
+}
+
+/** A search still going after a couple of seconds says so. */
+@Composable
+private fun SlowNote() {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(2000); shown = true }
+    if (shown) Text("Sorry, this can take some time…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun distanceLabel(km: Double): String =

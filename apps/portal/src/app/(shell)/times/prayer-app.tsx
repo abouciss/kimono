@@ -416,17 +416,22 @@ function Picker({ mine, accent, onClose, onChosen }: { mine: Mine; accent: strin
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Place[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /* A search still going after a couple of seconds says so. */
+  const [slowFor, setSlowFor] = useState<string | null>(null);
+  const searching = busy === "search" || busy === "here" ? busy : null;
+  useEffect(() => { if (!searching) return; const t = setTimeout(() => setSlowFor(searching), 2000); return () => clearTimeout(t); }, [searching]);
+  const slow = searching !== null && slowFor === searching;
   const [problem, setProblem] = useState<string | null>(null);
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const look = (params: string) => {
-    setBusy("search"); setProblem(null);
+    setBusy("search"); setProblem(null); setSlowFor(null);
     call<{ places: Place[] }>(`/search?${params}`).then((r) => setFound(r.places)).catch((e: Error) => setProblem(e.message)).finally(() => setBusy(null));
   };
   const submit = (e: React.FormEvent) => { e.preventDefault(); if (q.trim()) look(`q=${encodeURIComponent(q.trim())}&tz=${encodeURIComponent(tz)}`); };
   const here = () => {
     if (!navigator.geolocation) { setProblem("This browser can't tell where you are."); return; }
-    setBusy("here"); setProblem(null);
+    setBusy("here"); setProblem(null); setSlowFor(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => look(`lat=${pos.coords.latitude.toFixed(4)}&lon=${pos.coords.longitude.toFixed(4)}&tz=${encodeURIComponent(tz)}`),
       () => { setBusy(null); setProblem("Location is off for this site."); },
@@ -460,6 +465,7 @@ function Picker({ mine, accent, onClose, onChosen }: { mine: Mine; accent: strin
       <Seal tone="quiet" busy={busy === "here"} disabled={busy !== null && busy !== "here"} onClick={here}>Near me</Seal>
     </div>
     {problem ? <p className="kp-note">{problem}</p> : null}
+    {slow && !problem ? <p className="kp-note">Sorry, this can take some time…</p> : null}
     {found && !found.length ? <p className="kp-note">Not added here yet. Paste its Mawaqit or MasjidBox link.</p> : null}
     {list.length ? <>
       {!found ? <h3 className="kp-h">Recent</h3> : null}
