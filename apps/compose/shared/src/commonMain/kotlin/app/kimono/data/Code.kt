@@ -506,7 +506,11 @@ class Code(private val session: Session, private val platform: Platform? = null)
         }
     }
     /** Forgets everything kept about one chat, once it's deleted. */
-    fun forgetChat(id: String) { state.keys.filter { it.endsWith(":$id") }.forEach { keep(it, null) } }
+    fun forgetChat(id: String) { state.keys.filter { it.endsWith(":$id") }.forEach { keep(it, null) }; if (state[LAST_CHAT] == id) keep(LAST_CHAT, null) }
+    /** The chat open last, which Kimono AI opens on; null for none, or once it's gone. */
+    var lastChat: String?
+        get() = state[LAST_CHAT]
+        set(id) = keep(LAST_CHAT, id)
     suspend fun chooseModel(m: String) { _model.value = m; platform?.keep("kimono.ai.model", m) }
     suspend fun chooseEffort(e: String) { _effort.value = e; platform?.keep("kimono.ai.effort", e) }
 
@@ -916,6 +920,7 @@ class Code(private val session: Session, private val platform: Platform? = null)
         const val MAX_FILES = 20
         const val LARGEST_ATTACHMENT = 4L * 1024 * 1024 * 1024
         const val APP_ID = "kimono-code"
+        private const val LAST_CHAT = "last-chat"
     }
 }
 

@@ -57,6 +57,12 @@ import app.kimono.ui.combinedClickable
 import app.kimono.ui.kimonoIcon
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.draw.drawBehind
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -68,6 +74,7 @@ object MusicRoutes {
     fun artist(key: String) = "music/artist/${Music.idOf(key)}"
     fun album(key: String) = "music/album/${Music.idOf(key)}"
     fun song(key: String) = "music/song/${Music.idOf(key)}"
+    fun like(key: String) = "music/like/${Music.idOf(key)}"
     fun playlist(id: String) = "music/playlist/$id"
     fun party(id: String) = "music/party/$id"
     fun genre(id: Int) = "music/genre/$id"
@@ -184,6 +191,8 @@ private val glyphs = mapOf(
     "up" to "M7.5 10.5v9.5H4.5v-9.5h3Zm0 0 3.8-6.6c1.8 0 2.8 1.3 2.4 3L13 10h5a2 2 0 0 1 2 2.4l-1.2 6A2.2 2.2 0 0 1 16.6 20H7.5",
     "together" to "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M13.5 14.6c.8-.4 1.6-.6 2.5-.6 2.7 0 4.9 2 5.5 5",
     "downloaded" to "M12 3v12M7 10.5 12 15.5l5-5M5 20h14",
+    "infinity" to "M12 12c-2-2.7-3.6-4-5.5-4a4 4 0 0 0 0 8c1.9 0 3.5-1.3 5.5-4Zm0 0c2 2.7 3.6 4 5.5 4a4 4 0 0 0 0-8c-1.9 0-3.5 1.3-5.5 4Z",
+    "grip" to "M5 9h14M5 15h14",
 )
 
 /** Music's own marks (play, pause, skip, shuffle…), drawn with the same round brush as Kimono's icons. */
@@ -247,8 +256,9 @@ fun SongRow(player: MusicPlayer, track: Track, onPlay: () -> Unit, go: MusicGo, 
     val keep = rememberKeep(player, track.key)
     /* Offline, a song that isn't here can't play: it stands back. */
     val reachable = !player.offline || keep == app.kimono.music.SongKeep.Kept
+    SongSwipe(player, track) { slide ->
     Row(
-        Modifier.fillMaxWidth().graphicsLayer { alpha = if (reachable) 1f else .42f }.combinedClickable(onClick = onPlay, onLongClick = { menu = true }).padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().then(slide).graphicsLayer { alpha = if (reachable) 1f else .42f }.combinedClickable(onClick = onPlay, onLongClick = { menu = true }).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (number != null) Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
@@ -268,7 +278,76 @@ fun SongRow(player: MusicPlayer, track: Track, onPlay: () -> Unit, go: MusicGo, 
         Text(Music.clock(track.duration), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) { Icon(kimonoIcon("more"), "More", Modifier.size(20.dp)) }
     }
+    }
     if (menu) SongMenu(player, track, go) { menu = false }
+}
+
+/**
+ * A song you can swipe: right adds it to the queue, left likes it (or, liked already, takes the like back).
+ * What it'll do waits underneath and fills in, with a tick of the phone, once the swipe is far enough.
+ * A swipe that starts at the screen's edge is left alone, for going back.
+ */
+@Composable
+fun SongSwipe(player: MusicPlayer, track: Track, content: @Composable (Modifier) -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val edge = with(density) { 28.dp.toPx() }
+    val far = with(density) { 84.dp.toPx() }
+    val most = with(density) { 160.dp.toPx() }
+    var dx by remember { mutableFloatStateOf(0f) }
+    val liked = player.ratingOf("track", track.key).let { it == "up" || it == "love" }
+    val under = MaterialTheme.colorScheme.surface
+    val slide = Modifier
+        .graphicsLayer { translationX = dx }
+        .drawBehind { if (dx != 0f) drawRect(under) }
+        .pointerInput(track.key) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+                var over = 0f
+                val start = awaitHorizontalTouchSlopOrCancellation(down.id) { c, d -> c.consume(); over = d } ?: return@awaitEachGesture
+                var armed = false
+                fun move(step: Float) {
+                    /* Past "far" it pulls harder, as if on a spring. */
+                    val raw = dx + step
+                    dx = raw.coerceIn(-most, most)
+                    val now = kotlin.math.abs(dx) >= far
+                    if (now != armed) { armed = now; if (now) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                }
+                move(over)
+                horizontalDrag(start.id) { c ->
+                    val step = c.position.x - c.previousPosition.x
+                    c.consume()
+                    move(if (kotlin.math.abs(dx) > far) step * .4f else step)
+                }
+                val v = dx
+                if (v >= far) player.addToQueue(listOf(track))
+                else if (v <= -far) player.rate("track", track.key, if (liked) null else "up")
+                scope.launch { androidx.compose.animation.core.animate(dx, 0f, animationSpec = spring(dampingRatio = .75f, stiffness = 450f)) { x, _ -> dx = x } }
+            }
+        }
+    Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        if (dx != 0f) {
+            val right = dx > 0
+            val armed = kotlin.math.abs(dx) >= far
+            val tint = if (right) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer
+            val ink = if (right) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
+            Row(
+                Modifier.matchParentSize().background(if (armed) tint else tint.copy(alpha = .45f)).padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+            ) {
+                if (right) {
+                    MusicGlyph("queue", ink, 22.dp)
+                    Text("Add to queue", style = MaterialTheme.typography.labelLarge, color = ink, modifier = Modifier.padding(start = 10.dp))
+                } else {
+                    Text(if (liked) "Unlike" else "Like", style = MaterialTheme.typography.labelLarge, color = ink, modifier = Modifier.padding(end = 10.dp))
+                    MusicGlyph("love", ink, 22.dp, filled = !liked)
+                }
+            }
+        }
+        content(slide)
+    }
 }
 
 /** A row of things to look at, sideways. */
@@ -336,7 +415,7 @@ fun PlaylistTile(player: MusicPlayer, pl: Playlist, go: MusicGo, width: Dp = 148
 fun SongMenu(player: MusicPlayer, track: Track, go: MusicGo, onDismiss: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val (keepLabel, keepIcon, keepDo) = keepChoice(player, rememberKeep(player, track.key), track)
-    InkSheet(onDismissRequest = onDismiss, seed = "song:${track.key}") {
+    InkSheet(onDismissRequest = onDismiss, seed = "song:${track.key}", easyClose = true) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Cover(track.cover, 56.dp)
             Column(Modifier.weight(1f)) {
@@ -349,6 +428,7 @@ fun SongMenu(player: MusicPlayer, track: Track, go: MusicGo, onDismiss: () -> Un
         InkMenuItem("Play next", { player.playNext(listOf(track)); onDismiss() }, icon = "play")
         InkMenuItem("Add to queue", { player.addToQueue(listOf(track)); onDismiss() }, icon = "plus")
         InkMenuItem("Add to playlist", { adding = true }, icon = "list")
+        InkMenuItem("More like this", { onDismiss(); go(MusicRoutes.like(track.key)) }, icon = "spark")
         InkMenuItem(keepLabel, { keepDo(); onDismiss() }, icon = keepIcon)
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
         InkMenuItem("Go to song", { onDismiss(); go(MusicRoutes.song(track.key)) }, icon = "go")
@@ -369,7 +449,7 @@ fun AddToPlaylist(player: MusicPlayer, tracks: List<Track>, onDone: () -> Unit) 
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     /* Only ones you can add to: yours, and ones you've joined (not ones you're only asked onto). */
-    LaunchedEffect(Unit) { lists = runCatching { player.music.playlists() }.getOrDefault(emptyList()).filter { !it.invited } }
+    LaunchedEffect(Unit) { lists = app.kimono.data.attempt { player.music.playlists() }.getOrDefault(emptyList()).filter { !it.invited } }
     InkSheet(onDismissRequest = onDone, seed = "add") {
         InkTitle("Add to playlist", modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (naming) {
@@ -377,7 +457,7 @@ fun AddToPlaylist(player: MusicPlayer, tracks: List<Track>, onDone: () -> Unit) 
                 OutlinedTextField(name, { name = it.take(100) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Name it") }, shape = RoundedCornerShape(16.dp))
                 app.kimono.ui.Seal("Make", compact = true, enabled = name.isNotBlank(), onClick = {
                     scope.launch {
-                        runCatching { player.music.createPlaylist(name.trim(), tracks.map { it.key }) }
+                        app.kimono.data.attempt { player.music.createPlaylist(name.trim(), tracks.map { it.key }) }
                             .onSuccess { player.say("Made “${it.name}”") }.onFailure { player.say(it.message ?: "That playlist wasn't made.") }
                         onDone()
                     }
@@ -389,7 +469,7 @@ fun AddToPlaylist(player: MusicPlayer, tracks: List<Track>, onDone: () -> Unit) 
             else -> l.forEach { pl ->
                 Row(Modifier.fillMaxWidth().clickable {
                     scope.launch {
-                        runCatching { player.music.addToPlaylist(pl.id, tracks.map { it.key }) }
+                        app.kimono.data.attempt { player.music.addToPlaylist(pl.id, tracks.map { it.key }) }
                             .onSuccess { player.say("Added to “${pl.name}”") }.onFailure { player.say(it.message ?: "That didn't save.") }
                         onDone()
                     }

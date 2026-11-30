@@ -123,9 +123,9 @@ val widgetKinds = listOf(
     WidgetKind("bookshelf", "Bookshelf", "What you've read, spine by spine", "book", listOf("m", "l", "xl"), "xl"),
     WidgetKind("book", "Favourite book", "The one you press on everyone", "book", listOf("s", "m", "l"), "m"),
     WidgetKind("yearbooks", "Year in books", "How many you've read this year", "book", listOf("s", "m"), "s"),
-    WidgetKind("watching", "Watching", "What's on, and how far", "film", listOf("s", "m", "l"), "m"),
+    WidgetKind("watching", "Watching", "What's on, and how far", "film", listOf("m", "l"), "m"),
     WidgetKind("watched", "Watched lately", "What you've seen, fanned out", "film", listOf("m", "l", "xl"), "m"),
-    WidgetKind("show", "Favourite film or show", "The one you'd watch again tonight", "film", listOf("s", "m", "l"), "l"),
+    WidgetKind("show", "Favourite film or show", "The one you'd watch again tonight", "film", listOf("m", "l"), "l"),
     WidgetKind("stats", "Your month", "Songs, hours and books", "clock", listOf("s", "m"), "s"),
     WidgetKind("note", "A note", "A few words, on paper", "brush", listOf("s", "m", "l"), "s"),
     WidgetKind("quote", "A quote", "Words you live by", "brush", listOf("m", "l", "xl"), "m"),
@@ -225,7 +225,8 @@ fun WidgetBoard(
     d: BoardData, widgets: List<Widget>?, editable: Boolean, arranging: Boolean, onArranging: (Boolean) -> Unit,
     friends: Friends, act: BoardActions, onSave: suspend (List<Widget>) -> Unit,
 ) {
-    val shown = remember(widgets, d) { withFriends(widgets ?: defaultWidgets(d), d) }
+    /* A size a kind no longer has (a small Watching or ticket from before) shows at its first, as on the website. */
+    val shown = remember(widgets, d) { withFriends(widgets ?: defaultWidgets(d), d).map { w -> kindOf(w.kind).sizes.let { if (w.size in it) w else w.copy(size = it.first()) } } }
     var draft by remember { mutableStateOf(shown) }
     var was by remember { mutableStateOf(arranging) }
     var adding by remember { mutableStateOf(false) }

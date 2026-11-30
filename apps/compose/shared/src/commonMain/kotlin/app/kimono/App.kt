@@ -3,6 +3,10 @@
 package app.kimono
 
 import app.kimono.ui.InkDialog
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import io.ktor.http.decodeURLPart
 import app.kimono.data.appFor
 import app.kimono.ui.InkConfirm
@@ -127,11 +131,15 @@ fun KimonoApp(session: Session, platform: Platform, shared: SharedItem?, onShare
         val state by session.state.collectAsState()
         /* Asked again whenever the Kimono in use changes (signing in, say). */
         var update by remember { mutableStateOf<AppUpdate?>(null) }
-        var later by remember { mutableStateOf(false) }
+        /* Later holds for the version it was said to, across launches: only a newer one brings the card back. */
+        var laterFor by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) { laterFor = platform.readKept(LATER) }
+        fun idOf(u: AppUpdate?) = u?.let { "${it.version}/${it.build}" }
+        val later = update != null && idOf(update) == laterFor
         val server = when (val s = state) { is SessionState.SignedIn -> s.server; is SessionState.SignedOut -> s.server ?: ""; SessionState.Loading -> null }
         LaunchedEffect(server) { if (server != null) update = session.checkUpdate() }
         /* Pulling Home down asks again, and shows what it finds even after Later; no answer keeps what was offered. */
-        suspend fun recheck() { session.checkUpdate()?.let { update = it; later = false } }
+        suspend fun recheck() { session.checkUpdate()?.let { update = it; laterFor = null; platform.keep(LATER, null) } }
         /* A surface, not a painted box: it also hands text its on-surface ink, which a bare Text would leave black in dark mode. */
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             /* How wide the window is, measured here so rotation, Split View and Stage Manager all reach every screen. */
@@ -141,7 +149,8 @@ fun KimonoApp(session: Session, platform: Platform, shared: SharedItem?, onShare
                 SessionState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { InkLoader() }
                 is SessionState.SignedOut -> SignInScreen(session, s.server)
                 is SessionState.SignedIn -> {
-                    SignedIn(session, platform, s.me, update?.takeIf { !later }, ::recheck) { later = true }
+                    val scope = rememberCoroutineScope()
+                    SignedIn(session, platform, s.me, update?.takeIf { !later }, ::recheck) { idOf(update)?.let { id -> laterFor = id; scope.launch { platform.keep(LATER, id) } } }
                     if (shared != null) ShareSheet(session, s.me, shared, onSharedHandled)
                 }
             }
@@ -149,6 +158,9 @@ fun KimonoApp(session: Session, platform: Platform, shared: SharedItem?, onShare
         }
     }
 }
+
+/** The update Later was said to ("version/build"), so its card stays away until a newer one. */
+private const val LATER = "kimono.update.later"
 
 /** The screens someone was on, kept between launches. */
 private const val WHERE = "kimono.where"
@@ -246,10 +258,12 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
         nav.navigate(to) { if (swap && here in chats) popUpTo(here!!) { inclusive = true }; launchSingleTop = true }
     }
     /* Kimono's own apps open their screens here when the phone has them; anything else, its phone app or its website. */
+    /* Kimono AI opens on the chat you were last in, or a new one when there's none. */
+    fun aiHome() { val last = code.lastChat; if (last != null) goTab("code/$last") else goTab("code") }
     fun openApp(target: app.kimono.data.LauncherApp) {
         when {
             target.id == "kimono-drive" -> goTab("drive")
-            target.id == app.kimono.data.Code.APP_ID -> goTab("code")
+            target.id == app.kimono.data.Code.APP_ID -> aiHome()
             target.id == "kimono-vpn" -> goTab("vpn")
             target.id == app.kimono.data.Notes.APP_ID -> goTab("notes")
             target.id == app.kimono.data.Books.APP_ID -> goTab("books")
@@ -276,27 +290,49 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
      * instead of across the bottom; the song's bar stays at the bottom either way.
      */
     val wide = LocalWindowWidth.current != WidthClass.Compact
+    /* The keyboard is up when it takes room at the bottom of the window. */
+    val typing = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val rail = wide && roomApp != null
     val chrome = (tab && !wide) || musicBar
     val launcherOfRoom = model.drive.launcher.collectAsState().value?.firstOrNull { it.id == roomApp?.id }
     /* Kimono's suite down the rail, the same in every app. */
     val railApps = model.drive.launcher.collectAsState().value?.let { app.kimono.screens.suiteOf(it) }.orEmpty()
     fun roomGo(to: String) { if (to == "notes") notes.go(app.kimono.screens.NotePlace.All); goTab(to) }
-    fun roomTask() { when (roomApp?.id) { app.kimono.data.Notes.APP_ID -> notes.askSearch(); app.kimono.data.Code.APP_ID -> { AiDrawerAsk.open.value = true; if (route == "ai/connections" || route == "ai/memory") goTab("code") } } }
+    /*
+     * Read where we are from the nav when pressed, never from this composition: the bar keeps
+     * the first press handler it was given, and a route captured then (Home) made Chats do
+     * nothing from For you or Connections.
+     */
+    fun routeNow() = nav.currentBackStackEntry?.destination?.route
+    /*
+     * Chats: in a chat it slides the chat list out (or back). From For you or Connections it goes
+     * to the chat: back to the one left open beneath, else the last one, else a new one.
+     */
+    fun chatsPressed() {
+        if (routeNow() in AiChatRoutes) { AiDrawerAsk.open.value = true; return }
+        val open = nav.currentBackStack.value.lastOrNull { it.destination.route in AiChatRoutes }?.destination?.route
+        if (open == null || !nav.popBackStack(open, inclusive = false)) aiHome()
+    }
+    fun roomTask() { when (appOfRoom(routeNow())?.id) { app.kimono.data.Notes.APP_ID -> notes.askSearch(); app.kimono.data.Code.APP_ID -> chatsPressed() } }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         bottomBar = {
-            Column {
-            if (musicBar) AppAccentTheme(app.kimono.data.Music.GOLD) { app.kimono.screens.MusicBar(player, hem = roomApp == null || wide) }
+            /*
+             * With the keyboard up, the song's bar rides on top of it, so what's playing stays in sight,
+             * and the rooms' bar steps aside until it goes: rooms aren't what you reach for mid-sentence.
+             * The screens above are padded by all of it (chrome), so their own lists clear the keyboard too.
+             */
+            Column(Modifier.imePadding()) {
+            if (musicBar) AppAccentTheme(app.kimono.data.Music.GOLD) { app.kimono.screens.MusicBar(player, hem = roomApp == null || wide || typing) }
             /* Notes' Home is all its notes. */
-            if (roomApp != null && !wide) RoomBar(roomApp, route, launcherApp = launcherOfRoom, me = me, go = ::roomGo, startTask = ::roomTask, openApps = { appsOpen = true })
+            if (roomApp != null && !wide && !typing) RoomBar(roomApp, route, launcherApp = launcherOfRoom, me = me, go = ::roomGo, startTask = ::roomTask, openApps = { appsOpen = true })
             }
         },
     ) { padding ->
-        /* A wide window (an iPad) brings every app up as a card in the middle; a phone, as a sheet from the bottom. */
-        if (appsOpen && wide) app.kimono.screens.AppsDialog(model.drive, here = ::here, onDismiss = { appsOpen = false }, home = { appsOpen = false; goTab("home") }) { appsOpen = false; openApp(it) }
-        else if (appsOpen) app.kimono.screens.AppsSheet(model.drive, here = ::here, onDismiss = { appsOpen = false }, home = { appsOpen = false; goTab("home") }) { appsOpen = false; openApp(it) }
+        /* Every app, as a card in the middle of the screen: an iPad, a Split View or Slide Over window, and a phone alike. */
+        if (appsOpen) app.kimono.screens.AppsDialog(model.drive, here = ::here, onDismiss = { appsOpen = false }, home = { appsOpen = false; goTab("home") }) { appsOpen = false; openApp(it) }
         /*
          * Material's own motion between screens. Tabs fade through: the old one
          * fades quickly, the new one settles in from just smaller. A screen
@@ -311,17 +347,21 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
         val leave = fadeOut(tween(100, easing = FastOutLinearInEasing))
         val throughIn = arrive + scaleIn(tween(300, delayMillis = 100, easing = settle), initialScale = .94f)
         Row(Modifier.fillMaxSize()) {
-        if (rail && roomApp != null) RoomRail(roomApp, route, launcherApp = launcherOfRoom, me = me, go = ::roomGo, startTask = ::roomTask, openApps = { appsOpen = true }, apps = railApps, openApp = ::openApp)
+        /* The rail stops above the song's bar, as the screens beside it do, so You at its foot stays in sight. */
+        if (rail && roomApp != null) Box(if (musicBar) Modifier.padding(bottom = padding.calculateBottomPadding()).consumeWindowInsets(PaddingValues(bottom = padding.calculateBottomPadding())) else Modifier) {
+            RoomRail(roomApp, route, launcherApp = launcherOfRoom, me = me, go = ::roomGo, startTask = ::roomTask, openApps = { appsOpen = true }, apps = railApps, openApp = ::openApp, here = ::here)
+        }
         NavHost(
             nav, startDestination = "home",
             /* The bar takes the bottom inset, so a composer under it doesn't stand a whole hem higher. */
-            modifier = Modifier.weight(1f).padding(bottom = if (chrome) padding.calculateBottomPadding() else 0.dp).then(if (chrome) Modifier.consumeWindowInsets(PaddingValues(bottom = padding.calculateBottomPadding())) else Modifier),
+            /* A tap on nothing in particular (not a button, not a field) puts the keyboard away, as iOS apps do. */
+            modifier = Modifier.weight(1f).pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }.padding(bottom = if (chrome) padding.calculateBottomPadding() else 0.dp).then(if (chrome) Modifier.consumeWindowInsets(PaddingValues(bottom = padding.calculateBottomPadding())) else Modifier),
             enterTransition = { if (between(initialState.destination.route, targetState.destination.route)) throughIn else slideInHorizontally(axis) { it / 8 } + arrive },
             exitTransition = { if (between(initialState.destination.route, targetState.destination.route)) leave else slideOutHorizontally(axis) { -it / 8 } + leave },
             popEnterTransition = { if (between(initialState.destination.route, targetState.destination.route)) throughIn else slideInHorizontally(axis) { -it / 8 } + arrive },
             popExitTransition = { if (between(initialState.destination.route, targetState.destination.route)) leave else slideOutHorizontally(axis) { it / 8 } + leave },
         ) {
-            composable("home") { app.kimono.screens.HomeScreen(me, platform, update, onLater, recheck, model.drive, code, vpn, admin, friends, books, here = ::here, open = ::openApp) { to -> if (to == "drive" || to == "code" || to == "vpn") goTab(to) else nav.navigate(to) } }
+            composable("home") { app.kimono.screens.HomeScreen(me, platform, update, onLater, recheck, model.drive, code, vpn, admin, friends, books, here = ::here, open = ::openApp) { to -> if (to == "code") aiHome() else if (to == "drive" || to == "vpn") goTab(to) else nav.navigate(to) } }
             /*
              * Kimono AI is one chat at a time with the rest in its drawer, as on the website. It opens
              * on a new chat; a chat chosen in the drawer takes the open one's place, so Back leaves it.
@@ -392,6 +432,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             }
             composable("code/{id}") { backStack ->
                 val id = backStack.arguments?.read { getStringOrNull("id") } ?: ""
+                LaunchedEffect(id) { if (id.isNotEmpty()) code.lastChat = id }
                 AppAccentTheme(aiAccent()) {
                     AiDrawer(code, admin, id, ::aiGo) { menu ->
                         WorkspaceScreen(code, model.drive, platform, id, chats = menu, open = ::aiGo) { nav.popBackStack() }
@@ -431,6 +472,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             composable("music/downloads") { AppAccentTheme(gold) { app.kimono.screens.MusicDownloadsScreen(player, remember { platform.freeBytes() }, ::musicGo) { nav.popBackStack() } } }
             composable("music/artist/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicArtistScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/album/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicAlbumScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
+            composable("music/like/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicLikeScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/song/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicSongScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/playlist/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicPlaylistScreen(player, b.arguments?.read { getStringOrNull("id") } ?: "", ::musicGo) { nav.popBackStack() } } }
             composable("music/genre/{id}") { b -> AppAccentTheme(gold) { app.kimono.screens.MusicGenreScreen(player, b.arguments?.read { getStringOrNull("id") }?.toIntOrNull() ?: 0, ::musicGo) { nav.popBackStack() } } }
@@ -480,7 +522,12 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             composable("friends") { app.kimono.screens.FriendsScreen(friends, open = { nav.navigate(it) }) { nav.popBackStack() } }
             composable("people/{username}") { backStack ->
                 val username = backStack.arguments?.read { getStringOrNull("username") } ?: ""
-                app.kimono.screens.ProfileScreen(friends, username, still = platform.reduceMotion, open = { nav.navigate(it) }) { nav.popBackStack() }
+                val scope = rememberCoroutineScope()
+                app.kimono.screens.ProfileScreen(friends, username, still = platform.reduceMotion, open = { nav.navigate(it) }, back = { nav.popBackStack() }, listenTogether = {
+                    val party = player.party
+                    if (party != null) { party.invite(listOf(username)); player.say("Asked them to your party") }
+                    else scope.launch { app.kimono.screens.startParty(player, listOf(username)) }
+                })
             }
             composable("settings") { app.kimono.screens.SettingsScreen(session, platform, me, open = { nav.navigate(it) }) { nav.popBackStack() } }
             composable("details") { DetailsScreen(session, me) { nav.popBackStack() } }

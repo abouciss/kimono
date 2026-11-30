@@ -36,6 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
 import app.kimono.data.Lyrics
 import app.kimono.data.Music
 import app.kimono.data.SongStatus
@@ -157,11 +161,35 @@ fun NowPlaying(player: MusicPlayer, go: MusicGo) {
                     val titleShared = Modifier.sharedBounds(rememberSharedContentState("np-title"), this@AnimatedContent, boundsTransform = { _, _ -> spring(dampingRatio = .85f, stiffness = 340f) })
                     Column(Modifier.fillMaxSize()) {
                     if (full) {
-                        /* The song in full: its cover, big; tap it to play or pause. */
+                        /* The song in full: its cover, big; tap it to play or pause, swipe it left for the next song and right for the last. */
                         Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 val side = minOf(maxWidth, maxHeight)
-                                Cover(t.cover, side, coverShared.clickable(onClickLabel = if (player.playing) "Pause" else "Play") { player.toggle() }, corner = 16.dp)
+                                val swipe = remember { androidx.compose.animation.core.Animatable(0f) }
+                                val swipeScope = rememberCoroutineScope()
+                                val swiping = Modifier
+                                    .graphicsLayer {
+                                        translationX = swipe.value
+                                        val f = (kotlin.math.abs(swipe.value) / size.width).coerceIn(0f, 1f)
+                                        alpha = 1f - f * .6f; rotationZ = swipe.value / size.width * 6f
+                                    }
+                                    .pointerInput(t.key) {
+                                        detectHorizontalDragGestures(
+                                            onDragEnd = {
+                                                val w = size.width.toFloat()
+                                                val v = swipe.value
+                                                swipeScope.launch {
+                                                    when {
+                                                        v < -w * .25f -> { swipe.animateTo(-w, tween(160)); player.next(); swipe.snapTo(w * .6f); swipe.animateTo(0f, spring(dampingRatio = .8f, stiffness = 380f)) }
+                                                        v > w * .25f -> { swipe.animateTo(w, tween(160)); player.prev(); swipe.snapTo(-w * .6f); swipe.animateTo(0f, spring(dampingRatio = .8f, stiffness = 380f)) }
+                                                        else -> swipe.animateTo(0f, spring(dampingRatio = .7f, stiffness = 500f))
+                                                    }
+                                                }
+                                            },
+                                            onDragCancel = { swipeScope.launch { swipe.animateTo(0f) } },
+                                        ) { change, by -> change.consume(); swipeScope.launch { swipe.snapTo(swipe.value + by) } }
+                                    }
+                                Cover(t.cover, side, coverShared.then(swiping).clickable(onClickLabel = if (player.playing) "Pause" else "Play") { player.toggle() }, corner = 16.dp)
                             }
                         }
                         SongTitle(player, t, go, Modifier.padding(horizontal = 24.dp), titleModifier = titleShared)
@@ -274,9 +302,13 @@ private fun Controls(player: MusicPlayer) {
             else FilledIconButtonBig(if (player.playing) "pause" else "play", "Play", 72.dp) { player.toggle() }
         }
         IconButton(onClick = { player.next() }, modifier = Modifier.size(56.dp)) { MusicGlyph("next", MaterialTheme.colorScheme.onSurface, 30.dp, filled = true) }
-        Box(contentAlignment = Alignment.TopEnd) {
-            Toggle(player.repeat != "off", enabled = !inParty, onClick = { player.cycleRepeat() }) { MusicGlyph("repeat", it, 22.dp) }
-            if (player.repeat == "one") Text("1", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Toggle(player.repeat != "off", enabled = !inParty, onClick = { player.cycleRepeat() }) { ink ->
+            /* Repeat one: a small 1 tucked against the arrows' corner, not out at the button's. */
+            Box(Modifier.size(22.dp)) {
+                MusicGlyph("repeat", ink, 22.dp)
+                if (player.repeat == "one") Text("1", fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, color = ink,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-4).dp))
+            }
         }
     }
 }
@@ -312,7 +344,7 @@ private fun LyricsPanel(player: MusicPlayer) {
     val key = player.current?.key ?: return
     var lyrics by remember(key) { mutableStateOf<Lyrics?>(null) }
     var looked by remember(key) { mutableStateOf(false) }
-    LaunchedEffect(key) { lyrics = runCatching { player.music.lyrics(key) }.getOrNull(); looked = true }
+    LaunchedEffect(key) { lyrics = app.kimono.data.attempt { player.music.lyrics(key) }.getOrNull(); looked = true }
     val l = lyrics
     when {
         !looked -> MusicLoading()
@@ -351,20 +383,93 @@ private fun Center(text: String) = Box(Modifier.fillMaxSize().padding(24.dp), co
 private fun QueuePanel(player: MusicPlayer) {
     val list = player.queue
     val at = player.at
-    val next = list.drop(at + 1)
-    if (next.isEmpty()) { Center("Nothing next — when this ends, songs like it carry on."); return }
+    val next = list.drop(at + 1).take(100)
+    val inParty = player.party != null
+    val lined = if (inParty) emptyList() else player.lined
+    /* Each song keeps its place in the list while it's dragged: its key and which time over it's queued. */
+    val keys = remember(next) { val seen = mutableMapOf<String, Int>(); next.map { t -> val n = seen.getOrElse(t.key) { 0 }; seen[t.key] = n + 1; "${t.key}#$n" } }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var from by remember { mutableIntStateOf(-1) }
+    var dy by remember { mutableFloatStateOf(0f) }
     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
-        item { Text("Up next", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)) }
-        itemsIndexed(next.take(100), key = { i, t -> "${at + 1 + i}" + t.key }) { i, t ->
+        item(key = "head") {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Up next", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                /* Infinite play, as Apple Music has it: on, songs like the last carry on after the queue. */
+                if (!inParty) Toggle(player.autoplay, onClick = { player.toggleAutoplay() }) { MusicGlyph("infinity", it, 24.dp) }
+            }
+        }
+        if (next.isEmpty()) item(key = "none") {
+            Text(if (player.autoplay && !inParty) "Nothing queued. Songs like this one carry on after it." else "Nothing queued. The music stops after this song.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        }
+        itemsIndexed(next, key = { i, _ -> keys[i] }) { i, t ->
             val index = at + 1 + i
-            Row(Modifier.fillMaxWidth().clickable { player.jump(index) }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val k = keys[i]
+            val held = dragging == k
+            var h by remember { mutableIntStateOf(1) }
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (held) Modifier else Modifier.animateItem())
+                    .onSizeChanged { h = it.height }
+                    .zIndex(if (held) 1f else 0f)
+                    .graphicsLayer { translationY = if (held) dy else 0f; shadowElevation = if (held) 12f else 0f; shape = RoundedCornerShape(12.dp); clip = held }
+                    .background(if (held) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+                    .clickable { player.jump(index) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Cover(t.cover, 44.dp, corner = 6.dp)
                 Column(Modifier.weight(1f)) {
                     Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                     Text(t.byline, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (i > 0) IconButton(onClick = { player.move(index, index - 1) }) { Icon(kimonoIcon("chevron"), "Earlier", Modifier.graphicsLayer { rotationZ = -90f }) }
-                IconButton(onClick = { player.remove(index) }) { Icon(kimonoIcon("close"), "Take out") }
+                IconButton(onClick = { player.remove(index) }) { Icon(kimonoIcon("close"), "Take out", Modifier.size(20.dp)) }
+                /* The grip: drag it up or down to put the song elsewhere in the queue. */
+                Box(
+                    Modifier.size(44.dp).pointerInput(k) {
+                        detectDragGestures(
+                            onDragStart = { dragging = k; from = index; dy = 0f },
+                            onDragEnd = {
+                                /* In a party the queue is the server's: the move is sent once, on letting go. */
+                                if (inParty) { val to = (from + kotlin.math.round(dy / h).toInt()).coerceIn(player.at + 1, player.queue.lastIndex); player.move(from, to) }
+                                dragging = null; dy = 0f
+                            },
+                            onDragCancel = { dragging = null; dy = 0f },
+                        ) { c, d ->
+                            c.consume()
+                            dy += d.y
+                            if (!inParty) {
+                                val first = player.at + 1
+                                val last = player.queue.lastIndex
+                                if (dy > h / 2f && from < last) { player.move(from, from + 1); from += 1; dy -= h }
+                                else if (dy < -h / 2f && from > first) { player.move(from, from - 1); from -= 1; dy += h }
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { MusicGlyph("grip", MaterialTheme.colorScheme.onSurfaceVariant, 22.dp) }
+            }
+        }
+        /* What infinite play has lined up after the queue, a shade quieter: tap one to play on from it. */
+        if (lined.isNotEmpty()) {
+            item(key = "auto") {
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MusicGlyph("infinity", MaterialTheme.colorScheme.primary, 18.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Autoplay", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Songs like ${list.lastOrNull()?.title ?: "these"} play next", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            itemsIndexed(lined, key = { i, t -> "auto$i" + t.key }) { i, t ->
+                Row(Modifier.fillMaxWidth().animateItem().clickable { player.playSuggested(i) }.padding(horizontal = 16.dp, vertical = 4.dp).graphicsLayer { alpha = .72f },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Cover(t.cover, 44.dp, corner = 6.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text(t.byline, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }
@@ -378,18 +483,20 @@ private fun TogetherPanel(player: MusicPlayer, go: MusicGo) {
     val party = player.party
     if (party == null) {
         var busy by remember { mutableStateOf(false) }
+        var picking by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             Text("Listen together", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text("Friends hear the same song at the same moment, wherever they are. Anyone in it can play, skip and add songs.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Seal("Start a party", busy = busy, icon = "people", onClick = {
+            Seal("Invite friends", busy = busy, icon = "people", onClick = { picking = true })
+            /* Or a link, for someone to open wherever they like. */
+            TextButtonSmall("Start, and send a link") {
                 busy = true
-                scope.launch {
-                    runCatching { player.music.startParty(player.tracks.drop(player.index).take(200).map { it.key }, 0, player.position) }
-                        .onSuccess { id -> MusicParty(id, player, scope).start(); player.share("/music/party/$id") }
-                        .onFailure { player.say(it.message ?: "The party didn't start.") }
-                    busy = false
-                }
-            })
+                scope.launch { startParty(player, emptyList())?.let { id -> player.share("/music/party/$id") }; busy = false }
+            }
+        }
+        if (picking) InviteFriendsDialog(player, already = emptySet(), action = "Start the party", allowNone = true, onDismiss = { picking = false }) { who ->
+            picking = false; busy = true
+            scope.launch { startParty(player, who); busy = false }
         }
         return
     }
@@ -402,6 +509,10 @@ private fun TogetherPanel(player: MusicPlayer, go: MusicGo) {
                 view?.members?.take(6)?.forEach { m -> val who = party.people[m.username]; Box { Portrait(who?.picture, who?.name, m.username, 32.dp); if (m.state == "loading") LoadingIndicator(Modifier.size(32.dp)) } }
             }
             Text("${view?.members?.size ?: 0} here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            var inviting by remember { mutableStateOf(false) }
+            IconButton(onClick = { inviting = true }) { Icon(kimonoIcon("people"), "Invite friends") }
+            if (inviting) InviteFriendsDialog(player, already = (view?.members?.map { it.username.lowercase() }.orEmpty() + view?.invited.orEmpty().map { it.lowercase() }).toSet(),
+                action = "Invite", allowNone = false, onDismiss = { inviting = false }) { who -> inviting = false; party.invite(who); player.say(if (who.size == 1) "Asked 1 friend along" else "Asked ${who.size} friends along") }
             IconButton(onClick = { player.share("/music/party/${party.id}") }) { Icon(kimonoIcon("link"), "Send the link") }
             if (view?.host != null && view.host == player.me?.lowercase()) TextButtonSmall("End") { party.end() }
             TextButtonSmall("Leave") { party.leave() }

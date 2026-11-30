@@ -26,7 +26,15 @@ data class FoundPeople(val people: List<FriendPerson> = emptyList())
 
 /** A title from one app, as a profile or a recommendation shows it. */
 @Serializable
-data class ShareItem(val app: String, val itemId: String, val title: String, val subtitle: String? = null, val cover: String? = null, val href: String? = null, val progress: Double? = null, val rating: String? = null, val at: Long? = null)
+data class ShareItem(
+    val app: String, val itemId: String, val title: String, val subtitle: String? = null, val cover: String? = null, val href: String? = null, val progress: Double? = null, val rating: String? = null, val at: Long? = null,
+    /** Watch, for what's on: its wide still, and where they are. */
+    val wide: String? = null, val spot: WatchSpot? = null,
+)
+
+/** Where someone is in what's on (lib/friends Section): how far into this film or episode, which episode of how many in its season, the kind of screen it was put on, and whether it's playing now. */
+@Serializable
+data class WatchSpot(val part: Double = 0.0, val episode: Int? = null, val of: Int? = null, val screen: String? = null, val live: Boolean = false)
 
 @Serializable
 data class ProfileSection(val app: String, val appName: String, val kind: String, val title: String, val items: List<ShareItem> = emptyList())

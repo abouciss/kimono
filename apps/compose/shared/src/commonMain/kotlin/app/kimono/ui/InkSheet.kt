@@ -18,6 +18,14 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,8 +49,13 @@ fun InkSheet(
     tint: Color = LocalInkTint.current ?: Kata.suo,
     wash: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    /* A menu with nothing to type or scroll in: a pull down anywhere on it, or a tap on its bare paper, puts it away. */
+    easyClose: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val close: () -> Unit = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() } }
+    val pull = with(LocalDensity.current) { 72.dp.toPx() }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
@@ -52,7 +65,22 @@ fun InkSheet(
         contentWindowInsets = { WindowInsets(0) },
     ) {
         Column(
-            (if (wash) Modifier.inkBleed(seed, tint, containerColor) else Modifier).fillMaxWidth().bottomChrome(),
+            (if (wash) Modifier.inkBleed(seed, tint, containerColor) else Modifier).fillMaxWidth().bottomChrome()
+                .then(if (!easyClose) Modifier else Modifier
+                    /* Watched, not taken: the rows still press and the sheet still drags as it would. */
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            var gone = false
+                            while (!gone) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) break
+                                if (c.position.y - down.position.y > pull) { gone = true; close() }
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) { detectTapGestures { close() } }),
             content = content,
         )
     }

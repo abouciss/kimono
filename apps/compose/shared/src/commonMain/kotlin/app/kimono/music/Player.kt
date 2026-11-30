@@ -58,12 +58,44 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     /** Whether [track] can play now: always online, and offline only once it's downloaded. */
     fun playable(track: Track) = !offline || downloads.here(track.key)
 
-    /** Says the connection's back (or isn't): what failed to download for want of one is tried again. */
+    /** Says the connection's back (or isn't): what failed to download for want of one is tried again. Offline, it looks for it again itself. */
     fun connected(on: Boolean) {
         val was = offline
         offline = !on
         if (on && was) downloads.retry(downloads.failed.value.filterValues { it.why == "No connection" }.keys)
+        if (!on) watchConnection()
     }
+
+    private var looking: Job? = null
+
+    /**
+     * Offline, the player looks for the connection itself, wherever you are in the app: soon at first,
+     * then less often (3 s doubling to 30 s). Once it's back, "No connection" goes and held songs carry on.
+     */
+    private fun watchConnection() {
+        if (looking?.isActive == true) return
+        looking = scope.launch {
+            var wait = 3_000L
+            while (offline) {
+                delay(wait)
+                if (recheck()) break
+                wait = (wait * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
+
+    /** Asks Kimono now whether it answers (the cheapest question it has: its clock); says so and answers whether it does. */
+    suspend fun recheck(): Boolean {
+        val on = app.kimono.data.attempt { music.clock() }.isSuccess
+        if (on) connected(true)
+        return on
+    }
+
+    /**
+     * Joins listen party [id] (one just started too) for as long as you're signed in. Not on the
+     * screen that started it: that one's going would have stopped the party's timekeeping and events.
+     */
+    fun joinParty(id: String) { MusicParty(id, this, scope).start() }
 
     val queue: List<Track> get() = party?.view?.tracks ?: tracks
     val at: Int get() = party?.view?.index ?: index
@@ -84,7 +116,69 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     private var asking: Job? = null
     private var toastJob: Job? = null
 
-    init { audio?.events = this }
+    init {
+        audio?.events = this
+        scope.launch {
+            if (platform.readKept(AUTOPLAY) == "off") autoplay = false
+            platform.readKept(PLACES)?.let { kept -> app.kimono.data.attempt { placesJson.decodeFromString<List<app.kimono.data.RecentPlace>>(kept) }.onSuccess { if (places.isEmpty()) places = it } }
+        }
+    }
+
+    /**
+     * Infinite play (Apple Music's Autoplay): when the queue runs out, songs like the last one carry on.
+     * [suggested] are the ones lined up to come next, shown under Up next while it's on.
+     */
+    var autoplay by mutableStateOf(true); private set
+    private var suggested by mutableStateOf<List<Track>>(emptyList())
+    private var suggestedFor by mutableStateOf<String?>(null)
+    /** What Autoplay has lined up after the queue, while it still follows on from the queue's last song. */
+    val lined: List<Track> get() = if (autoplay && suggestedFor != null && suggestedFor == tracks.lastOrNull()?.key) suggested else emptyList()
+
+    fun toggleAutoplay() {
+        autoplay = !autoplay
+        val on = autoplay
+        scope.launch { platform.keep(AUTOPLAY, if (on) null else "off") }
+        if (on) suggest() else { suggested = emptyList(); suggestedFor = null }
+    }
+
+    /** Lines up songs like the queue's last, once only a couple are left to play. */
+    private fun suggest() {
+        if (!autoplay || party != null || repeat != "off" || offline) return
+        val list = tracks
+        if (list.isEmpty() || list.size - index - 1 > 3) { suggested = emptyList(); suggestedFor = null; return }
+        val last = list.last()
+        if (suggestedFor == last.key) return
+        suggestedFor = last.key
+        suggested = emptyList()
+        scope.launch {
+            app.kimono.data.attempt { music.radio(last.key, list.map { it.key }) }
+                .onSuccess { more -> if (suggestedFor == last.key) suggested = more.take(25) }
+                .onFailure { if (suggestedFor == last.key) suggestedFor = null }
+        }
+    }
+
+    /** Plays one of the songs Autoplay lined up: they join the queue up to it, and it plays. */
+    fun playSuggested(at: Int) {
+        val more = lined
+        if (at !in more.indices) return
+        val last = tracks.lastOrNull()
+        val start = tracks.size
+        tracks = tracks + more
+        suggested = emptyList(); suggestedFor = null
+        last?.let { source = QueueSource("radio", it.key, "Like ${it.title}") }
+        jump(start + at)
+    }
+
+    /** Playlists and albums you played from lately, newest first: Listen again shows them beside the songs. */
+    var places by mutableStateOf<List<app.kimono.data.RecentPlace>>(emptyList()); private set
+
+    private fun visited(from: QueueSource?, list: List<Track>) {
+        if (from == null || from.kind !in setOf("playlist", "album") || from.id.isBlank()) return
+        val p = app.kimono.data.RecentPlace(from.kind, from.id, from.title, list.mapNotNull { it.cover }.distinct().take(4))
+        places = (listOf(p) + places.filterNot { it.kind == p.kind && it.id == p.id }).take(8)
+        val keep = placesJson.encodeToString(places)
+        scope.launch { platform.keep(PLACES, keep) }
+    }
 
     /** The hour where the phone is, for Home's greeting. */
     fun localHour(): Int {
@@ -194,8 +288,8 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         val song = current
         scope.launch {
             /* Not here and no answer: the phone's offline. Downloaded songs play on, the rest are passed over. */
-            if (song != null && !downloads.here(song.key) && runCatching { music.status(song.key) }.exceptionOrNull()?.message == app.kimono.data.OFFLINE) {
-                offline = true
+            if (song != null && !downloads.here(song.key) && app.kimono.data.attempt { music.status(song.key) }.exceptionOrNull()?.message == app.kimono.data.OFFLINE) {
+                connected(false)
                 if (tracks.drop(index + 1).any { downloads.here(it.key) }) { say("Offline · playing your downloads"); failures = 0; advance(true) }
                 else { audio?.pause(); say("Offline · only downloaded songs play") }
                 return@launch
@@ -238,6 +332,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
             i = 0
         }
         tracks = order; index = i; source = from
+        visited(from, list)
         load(order[i], true)
         upcoming()
         save()
@@ -260,6 +355,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     private fun upcoming() {
         val next = tracks.drop(index + 1).take(2).map { it.key }.filter { !downloads.here(it) }
         if (next.isNotEmpty()) scope.launch { music.ready(next) }
+        suggest()
     }
 
     fun toggle() {
@@ -320,7 +416,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (tracks.isEmpty()) { play(list); return }
         tracks = tracks.take(index + 1) + list + tracks.drop(index + 1)
         say(if (list.size == 1) "Playing next" else "${list.size} songs play next")
-        save()
+        save(); suggest()
     }
 
     fun addToQueue(list: List<Track>) {
@@ -328,7 +424,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (tracks.isEmpty()) { play(list); return }
         tracks = tracks + list
         say(if (list.size == 1) "Added to the queue" else "${list.size} songs added to the queue")
-        save()
+        save(); suggest()
     }
 
     fun remove(at: Int) {
@@ -336,7 +432,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (at !in tracks.indices || at == index) return
         tracks = tracks.filterIndexed { i, _ -> i != at }
         if (at < index) index -= 1
-        save()
+        save(); suggest()
     }
 
     fun move(from: Int, to: Int) {
@@ -352,7 +448,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
             else -> index
         }
         tracks = list
-        save()
+        save(); suggest()
     }
 
     fun toggleShuffle() {
@@ -386,9 +482,12 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         }
         if (i + 1 < list.size) { index = i + 1; load(list[i + 1], true); upcoming(); save(); return }
         if (repeat == "all" && list.isNotEmpty()) { index = 0; load(list[0], true); save(); return }
-        /* The end of the queue: carry on with songs like the last one. */
+        /* The end of the queue: with infinite play on, carry on with songs like the last one. */
         val lastSong = list.getOrNull(i) ?: return
-        val more = runCatching { music.radio(lastSong.key, list.map { it.key }) }.getOrNull()
+        if (!autoplay) { audio?.pause(); say("That's the end of the queue."); return }
+        val ready = suggested.takeIf { suggestedFor == lastSong.key && it.isNotEmpty() }
+        suggested = emptyList(); suggestedFor = null
+        val more = ready ?: runCatching { music.radio(lastSong.key, list.map { it.key }) }.getOrNull()
         if (more.isNullOrEmpty()) { audio?.pause(); if (more == null) say("Nothing more to play right now."); return }
         tracks = list + more
         source = QueueSource("radio", lastSong.key, "Like ${lastSong.title}")
@@ -470,3 +569,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         playing = false
     }
 }
+
+private const val PLACES = "kimono.music.places"
+private const val AUTOPLAY = "kimono.music.autoplay"
+private val placesJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
