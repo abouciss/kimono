@@ -342,6 +342,7 @@ export function ArtistView({ id }: { id: string }) {
       <Seal tone="quiet" onClick={() => musicApi.radio(top[0]?.key ?? "", []).then(({ tracks }) => p.play([...top.slice(0, 3), ...tracks], 0, { kind: "radio", id: key, title: `${artist.name} radio` })).catch(() => p.say("No radio for them right now."))} disabled={!top.length}>
         <Icon name="radio" />Radio
       </Seal>
+      <Seal tone="quiet" className="km-seal-icon" onClick={async () => { const said = await share(hrefOf.artist(key), artist.name); if (said) p.say(said); }}><Icon name="share" />Share</Seal>
       <RateMarks kind="artist" keyOf={key} />
     </Head>
     {top.length ? <section>
@@ -375,6 +376,7 @@ export function AlbumView({ id }: { id: string }) {
       <MoreButton label="More for this album" items={() => [
         { label: "Add to queue", icon: "queue", run: () => p.addToQueue(album.tracks) },
         { label: "Add to playlist", icon: "playlist", sub: playlistItems(album.tracks.map((t) => t.key), p.say) },
+        { label: "Copy link", icon: "share", run: async () => { const said = await share(hrefOf.album(key), [album.title, album.artist?.name].filter(Boolean).join(" · ")); if (said) p.say(said); } },
       ]} />
     </Head>
     <Songs tracks={album.tracks} source={source} numbered art={false} album={false} />
@@ -469,19 +471,20 @@ export function PlaylistView({ id }: { id: string }) {
         {data.tracks.length ? `${data.tracks.length} ${data.tracks.length === 1 ? "song" : "songs"}, ${length(data.tracks)}` : "No songs yet"}</>}>
       <PlayActions tracks={data.tracks} source={source} />
       {owner ? <Seal tone="quiet" compact onClick={() => setSharing(true)}><Icon name="person" />Share</Seal> : null}
-      {edits ? <MoreButton label="More for this playlist" items={() => [
-        { label: "Rename", icon: "edit", run: async () => {
+      <MoreButton label="More for this playlist" items={() => [
+        ...(edits ? [{ label: "Rename", icon: "edit" as const, run: async () => {
           const name = await askName("Rename the playlist", "Rename", data.name);
           if (name && name !== data.name) change({ name }, "That name didn't save.");
-        } },
+        } }] : []),
         { label: "Add to queue", icon: "queue", run: () => p.addToQueue(data.tracks) },
+        { label: "Copy link", icon: "share", run: async () => { const said = await share(hrefOf.playlist(id), data.name); if (said) p.say(said); } },
         ...(owner ? [{ label: "Delete playlist", icon: "trash" as const, danger: true, run: async () => {
           if (!await askSure(`Delete “${data.name}”?`, joined.length ? "It goes for everyone it's shared with. The songs stay in Music." : "The songs in it stay in Music.", "Delete")) return;
           musicApi.deletePlaylist(id).then(() => { changed(); crossTo("kakejiku", "/music/you"); }).catch(() => p.say("It wasn't deleted."));
-        } }] : [{ label: "Leave playlist", icon: "trash" as const, danger: true, run: async () => {
+        } }] : role === "member" ? [{ label: "Leave playlist", icon: "trash" as const, danger: true, run: async () => {
           if (await askSure(`Leave “${data.name}”?`, "You can be asked back in.", "Leave")) void leave();
-        } }]),
-      ]} /> : null}
+        } }] : []),
+      ]} />
     </Head>
     {role === "invited" ? <div className="km-pl-invite">
       {data.owner ? <Portrait name={data.owner.name} username={data.owner.username} picture={data.owner.picture} size={40} /> : null}
