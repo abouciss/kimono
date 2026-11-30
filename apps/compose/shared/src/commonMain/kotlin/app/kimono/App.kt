@@ -256,10 +256,12 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
         nav.navigate(to) { if (swap && here in chats) popUpTo(here!!) { inclusive = true }; launchSingleTop = true }
     }
     /* Kimono's own apps open their screens here when the phone has them; anything else, its phone app or its website. */
+    /* Kimono AI opens on the chat you were last in, or a new one when there's none. */
+    fun aiHome() { val last = code.lastChat; if (last != null) goTab("code/$last") else goTab("code") }
     fun openApp(target: app.kimono.data.LauncherApp) {
         when {
             target.id == "kimono-drive" -> goTab("drive")
-            target.id == app.kimono.data.Code.APP_ID -> goTab("code")
+            target.id == app.kimono.data.Code.APP_ID -> aiHome()
             target.id == "kimono-vpn" -> goTab("vpn")
             target.id == app.kimono.data.Notes.APP_ID -> goTab("notes")
             target.id == app.kimono.data.Books.APP_ID -> goTab("books")
@@ -296,15 +298,21 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
     val railApps = model.drive.launcher.collectAsState().value?.let { app.kimono.screens.suiteOf(it) }.orEmpty()
     fun roomGo(to: String) { if (to == "notes") notes.go(app.kimono.screens.NotePlace.All); goTab(to) }
     /*
+     * Read where we are from the nav when pressed, never from this composition: the bar keeps
+     * the first press handler it was given, and a route captured then (Home) made Chats do
+     * nothing from For you or Connections.
+     */
+    fun routeNow() = nav.currentBackStackEntry?.destination?.route
+    /*
      * Chats: in a chat it slides the chat list out (or back). From For you or Connections it goes
-     * to the chat: back to the one left open beneath, or a new one if there's none.
+     * to the chat: back to the one left open beneath, else the last one, else a new one.
      */
     fun chatsPressed() {
-        if (route in AiChatRoutes) { AiDrawerAsk.open.value = true; return }
+        if (routeNow() in AiChatRoutes) { AiDrawerAsk.open.value = true; return }
         val open = nav.currentBackStack.value.lastOrNull { it.destination.route in AiChatRoutes }?.destination?.route
-        if (open == null || !nav.popBackStack(open, inclusive = false)) goTab("code")
+        if (open == null || !nav.popBackStack(open, inclusive = false)) aiHome()
     }
-    fun roomTask() { when (roomApp?.id) { app.kimono.data.Notes.APP_ID -> notes.askSearch(); app.kimono.data.Code.APP_ID -> chatsPressed() } }
+    fun roomTask() { when (appOfRoom(routeNow())?.id) { app.kimono.data.Notes.APP_ID -> notes.askSearch(); app.kimono.data.Code.APP_ID -> chatsPressed() } }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -351,7 +359,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             popEnterTransition = { if (between(initialState.destination.route, targetState.destination.route)) throughIn else slideInHorizontally(axis) { -it / 8 } + arrive },
             popExitTransition = { if (between(initialState.destination.route, targetState.destination.route)) leave else slideOutHorizontally(axis) { it / 8 } + leave },
         ) {
-            composable("home") { app.kimono.screens.HomeScreen(me, platform, update, onLater, recheck, model.drive, code, vpn, admin, friends, books, here = ::here, open = ::openApp) { to -> if (to == "drive" || to == "code" || to == "vpn") goTab(to) else nav.navigate(to) } }
+            composable("home") { app.kimono.screens.HomeScreen(me, platform, update, onLater, recheck, model.drive, code, vpn, admin, friends, books, here = ::here, open = ::openApp) { to -> if (to == "code") aiHome() else if (to == "drive" || to == "vpn") goTab(to) else nav.navigate(to) } }
             /*
              * Kimono AI is one chat at a time with the rest in its drawer, as on the website. It opens
              * on a new chat; a chat chosen in the drawer takes the open one's place, so Back leaves it.
@@ -422,6 +430,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             }
             composable("code/{id}") { backStack ->
                 val id = backStack.arguments?.read { getStringOrNull("id") } ?: ""
+                LaunchedEffect(id) { if (id.isNotEmpty()) code.lastChat = id }
                 AppAccentTheme(aiAccent()) {
                     AiDrawer(code, admin, id, ::aiGo) { menu ->
                         WorkspaceScreen(code, model.drive, platform, id, chats = menu, open = ::aiGo) { nav.popBackStack() }
