@@ -7,9 +7,9 @@ import { AppShell } from "@/components/app-shell";
 import { picturePaths } from "@/lib/pictures";
 import { getPlatformSettings } from "@/lib/settings";
 import { watchConfig, watchIdentity } from "@/lib/watch/config";
-import type { Person } from "./watch-app";
-import { WatchEntry, WatchOff } from "./watch-entry";
-import "./watch.css";
+import type { Person } from "../watch-app";
+import { WatchEntry, WatchOff } from "../watch-entry";
+import "../watch.css";
 
 /* Watch's own tab: its name once (not "· Kimono" again); its icon comes from ./layout.tsx. */
 export const metadata: Metadata = { title: { absolute: "Kimono Watch" } };

@@ -6,9 +6,9 @@ import { homeFor } from "@/lib/books";
 import { booksConfig, booksIdentity } from "@/lib/books/config";
 import { picturePathFor } from "@/lib/pictures";
 import { getPlatformSettings } from "@/lib/settings";
-import { BooksEntry, BooksOff } from "./books-entry";
-import type { Home } from "./api";
-import "./books.css";
+import { BooksEntry, BooksOff } from "../books-entry";
+import type { Home } from "../api";
+import "../books.css";
 
 /* Home comes with the page when it's ready in time (it usually is: its shelves are kept for hours); if not, the browser asks for it. */
 const inTime = <T,>(work: Promise<T>, ms: number) => Promise.race([work.catch(() => null), new Promise<null>((done) => setTimeout(() => done(null), ms))]);

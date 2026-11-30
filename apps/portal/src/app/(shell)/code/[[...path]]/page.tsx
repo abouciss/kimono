@@ -5,8 +5,8 @@ import { AppShell } from "@/components/app-shell";
 import { codeConfig, codeIdentity, missing } from "@/lib/code/config";
 import { getPlatformSettings } from "@/lib/settings";
 import { driveIdentity } from "@/lib/drive/config";
-import { CodeApp } from "./code-app";
-import "./code.css";
+import { CodeApp } from "../code-app";
+import "../code.css";
 
 export const metadata = { title: { absolute: "Kimono AI" } };
 

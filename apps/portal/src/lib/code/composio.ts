@@ -60,7 +60,7 @@ async function create(key: string, username: string, origin: string): Promise<An
     body: JSON.stringify({
       user_id: composioUser(username, origin),
       /* Composio connects accounts itself: its tools hand the agent a link, and the link comes back here. */
-      manage_connections: { enable: true, callback_url: `${origin}/code?connections=1` },
+      manage_connections: { enable: true, callback_url: `${origin}/code/connections` },
       /* No remote workbench: it runs code on Composio's machines with the internet, around "never the web". */
       workbench: { enable: false },
       instant: instantPolicy,
@@ -281,7 +281,7 @@ export async function connectLink(db: DatabaseSync, key: string, username: strin
   const session = await sessionIdFor(db, key, username, origin);
   const response = await fetch(`${v3()}/tool_router/session/${encodeURIComponent(session)}/link`, {
     method: "POST", headers: { "x-api-key": key, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15_000), cache: "no-store",
-    body: JSON.stringify({ toolkit: slug, callback_url: `${origin}/code?connections=1` }),
+    body: JSON.stringify({ toolkit: slug, callback_url: `${origin}/code/connections` }),
   }).catch(() => null);
   if (!response?.ok) throw new ConnectionProblem("That app can't be connected right now.");
   const link = ((await response.json()) as { redirect_url?: string }).redirect_url;

@@ -24,6 +24,8 @@ export type PlayerHandle = {
   join: (partyId: string) => void;
   /** Where this screen is, to start a party from here. */
   where: () => { titleId: string; season: number; episode: number; position: number } | null;
+  /** Closes the player, as its own back button does (the browser's Back, here). */
+  stop: () => void;
   /** The party this screen is in, if any. */
   party: () => string | null;
 };
@@ -55,9 +57,11 @@ type PlayerProps = {
   onTogether: () => void;
   /** The party this screen is in, or none, for the address. */
   onParty: (id: string | null) => void;
+  /** What's playing, once it's known (a film has no episode), for the address. */
+  onPlace?: (titleId: string, ep: Ref | null) => void;
 };
 
-export function Player({ ref, onExit, me, people, onTogether, onParty }: PlayerProps) {
+export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }: PlayerProps) {
   const watch = useWatch();
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -366,6 +370,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty }: PlayerP
     begin(t.titleId, at);
   }, [begin, leaveParty, me, onParty, say, watch]);
 
+  const exitRef = useRef<() => void>(() => {});
   useImperativeHandle(ref, () => ({
     start: (id, at) => { leaveParty(true); begin(id, at); },
     join: (partyId) => { void join(partyId); },
@@ -375,6 +380,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty }: PlayerP
       return { titleId: l.titleId, season: l.ep?.season ?? 0, episode: l.ep?.episode ?? 0, position: v.currentTime || 0 };
     },
     party: () => party?.id ?? null,
+    stop: () => { if (live.current.titleId) exitRef.current(); },
   }), [begin, join, leaveParty, party]);
 
   const exit = useCallback(() => {
@@ -392,6 +398,13 @@ export function Player({ ref, onExit, me, people, onTogether, onParty }: PlayerP
     setPlay(null); setView(null); setEp(null); setPost(null); setSheet(null); setLoading(false); setProblem(null); setPinfo(false);
     onExit(changed);
   }, [leaveParty, onExit, save]);
+  useLayoutEffect(() => { exitRef.current = exit; }, [exit]);
+  /* Where it is, for the address: once the title has loaded, and again on each new episode. */
+  const series = Boolean(view?.seasons);
+  useEffect(() => {
+    if (!titleId || !view || view.title.id !== titleId || (series && !ep)) return;
+    onPlace?.(titleId, ep);
+  }, [titleId, view, series, ep, onPlace]);
 
   /* Leaving the page still saves where they were. */
   useEffect(() => {

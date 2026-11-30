@@ -3,7 +3,7 @@
 import { useTabTitle } from "@/components/tab-title";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Choice, cx, InkBlot, InkPortraitFrame, InkLoader, Seal } from "@kimono/ui";
 import { HoldSeal } from "@/components/hold-seal";
@@ -21,7 +21,7 @@ import { drive, type Crests } from "../drive/api";
  * 帳 Kimono Notes on the web: one surface in three tones, the note list beside
  * the open note, and the notebooks panel that opens over the list from the
  * place in its header and closes again once you pick (docs/kimono-notes.md).
- * Where you are lives in the address (?in=…&n=…), so a reload or a link
+ * Where you are lives in the path (/notes/<place>/<note>), so a reload or a link
  * opens the same place. Saving is automatic; there is no Save button.
  */
 
@@ -38,11 +38,30 @@ function keyName(keys: string) {
   return mac ? keys.replace(/Mod-/g, "⌘").replace(/Alt-/g, "⌥").replace(/Shift-/g, "⇧") : keys.replace(/Mod-/g, "Ctrl+").replace(/Alt-/g, "Alt+").replace(/Shift-/g, "Shift+");
 }
 
+/** The place segment of a note opened from every note rather than a notebook (ids are 22 characters, so it can't be one). */
+const everywhere = "all";
+
+/**
+ * The address of a place: /notes, /notes/<notebook or section>, and a note
+ * in it at /notes/<place>/<note> (/notes/all/<note> from every note).
+ */
+function notesPath(place?: string | null, note?: string | null) {
+  const at = (id: string) => encodeURIComponent(id);
+  if (note) return `/notes/${place ? at(place) : everywhere}/${at(note)}`;
+  return place ? `/notes/${at(place)}` : "/notes";
+}
+
+/** The place and note an address names. */
+function placeOfPath(pathname: string): { place: string | null; note: string | null } {
+  let parts: string[];
+  try { parts = pathname.split("/").filter(Boolean).slice(1).map(decodeURIComponent); } catch { parts = []; }
+  const [place = null, note = null] = parts;
+  return { place: place === everywhere ? null : place, note };
+}
+
 /** Where you are is this page's own state, kept in the address: the next entry in history. */
-function goTo(to: Record<string, string | null | undefined>, replace = false) {
-  const next = new URLSearchParams();
-  for (const [key, value] of Object.entries(to)) if (value) next.set(key, value);
-  const url = `/notes${next.size ? `?${next}` : ""}`;
+function goTo(to: { in?: string | null; n?: string | null }, replace = false) {
+  const url = notesPath(to.in, to.n);
   if (replace) window.history.replaceState(null, "", url); else window.history.pushState(null, "", url);
 }
 
@@ -116,9 +135,17 @@ function Empty({ seed, words, onNew }: { seed: string; words: string; onNew?: ()
 
 export function NotesApp({ me, publicLinks }: { me: string; publicLinks: boolean }) {
   const params = useSearchParams();
-  const openId = params.get("n");
-  /* Drive opens a notebook with ?notebook=<id>. */
-  const placeId = params.get("in") ?? params.get("notebook");
+  const at = placeOfPath(usePathname());
+  /* An old address (?in=…&n=…, or Drive's ?notebook=<id>) still opens its place, and becomes the path. */
+  const legacy = params.has("in") || params.has("n") || params.has("notebook");
+  const openId = at.note ?? (legacy ? params.get("n") : null);
+  const placeId = at.place ?? (legacy ? params.get("in") ?? params.get("notebook") : null);
+  useEffect(() => {
+    if (!legacy) return;
+    const rest = new URLSearchParams(params);
+    for (const key of ["in", "n", "notebook"]) rest.delete(key);
+    window.history.replaceState(null, "", `${notesPath(placeId, openId)}${rest.size ? `?${rest}` : ""}`);
+  }, [legacy, params, placeId, openId]);
   const [lib, setLib] = useState<Library | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const people = usePeopleBook();
@@ -822,7 +849,7 @@ function ShareSheet({ thing, me, owner, people, publicLinks, onClose }: { thing:
     : info && info.space.members > 1 && info.space.name ? `Everyone in ${info.space.name} can see this.` : null;
   const general = info?.link ? "read" : "off";
   /* With no public link, the address still opens it for the people it's shared with. */
-  const url = info?.link ?? `${window.location.origin}/notes?${thing.kind === "notebook" ? `in=${thing.id}` : `n=${thing.id}`}`;
+  const url = info?.link ?? `${window.location.origin}${thing.kind === "notebook" ? notesPath(thing.id) : notesPath(null, thing.id)}`;
   const others = (info?.shares ?? []).filter((m) => m.username.toLowerCase() !== ownerKey);
   return createPortal(<dialog ref={box} className="nt-share" aria-labelledby="nt-share-title" onClose={() => onClose(changed)} onClick={(event) => { if (event.target === box.current) box.current?.close(); }}>
     <header><h2 id="nt-share-title">Share &ldquo;{thing.name}&rdquo;</h2></header>

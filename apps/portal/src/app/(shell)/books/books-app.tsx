@@ -25,19 +25,30 @@ const sameBook = (title: string, author: string) => `${title.toLowerCase().repla
 const MyShelf = createContext<(b: Pick<Book, "key" | "title" | "authors">) => ShelfItem | undefined>(() => undefined);
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-function readPlace(): { tab: Tab; book: string | null; q: string; genre: string | null } {
-  const p = new URLSearchParams(window.location.search);
+/*
+ * Where you are is a real path: /books, /books/shelf, /books/genre/<id>, /books/search?q=…, and a book
+ * at /books/book/<key>. A book keeps the page it was opened over in its history entry, so closing it
+ * lands back there. The old ?tab=&g=&q=&b= addresses still open the same place.
+ */
+type Place = { tab: Tab; book: string | null; q: string; genre: string | null };
+function readPlace(): Place {
+  const parts = location.pathname.split("/").slice(2).filter(Boolean).map((part) => { try { return decodeURIComponent(part); } catch { return part; } });
+  const p = new URLSearchParams(location.search);
+  const under = (history.state as { kb?: Partial<Place> } | null)?.kb;
+  if (parts[0] === "book" && parts[1]) return { tab: under?.tab === "shelf" ? "shelf" : "home", book: parts[1], q: under?.q ?? "", genre: under?.genre ?? null };
+  if (parts[0] === "shelf") return { tab: "shelf", book: null, q: "", genre: null };
+  if (parts[0] === "genre" && parts[1]) return { tab: "home", book: null, q: "", genre: parts[1] };
+  if (parts[0] === "search") return { tab: "home", book: null, q: p.get("q") ?? "", genre: null };
   return { tab: p.get("tab") === "shelf" ? "shelf" : "home", book: p.get("b"), q: p.get("q") ?? "", genre: p.get("g") };
 }
 function writePlace(tab: Tab, book: string | null, q: string, push: boolean, genre: string | null = null) {
-  const p = new URLSearchParams();
-  if (tab !== "home") p.set("tab", tab);
-  if (genre && tab === "home") p.set("g", genre);
-  if (q) p.set("q", q);
-  if (book) p.set("b", book);
-  const url = `/books${p.size ? `?${p}` : ""}`;
+  const url = book ? `/books/book/${encodeURIComponent(book).replace(/%3A/gi, ":")}`
+    : q ? `/books/search?${new URLSearchParams({ q })}`
+    : genre && tab === "home" ? `/books/genre/${encodeURIComponent(genre)}`
+    : tab === "shelf" ? "/books/shelf" : "/books";
   if (`${location.pathname}${location.search}` === url) return;
-  if (push) history.pushState(null, "", url); else history.replaceState(null, "", url);
+  const state = { kb: { tab, q, genre } };
+  if (push) history.pushState(state, "", url); else history.replaceState(state, "", url);
 }
 
 type You = { username: string; name: string; picture: string | null };
@@ -72,6 +83,8 @@ export function BooksApp({ app, you, accent, firstName, home: arrived }: { app: 
   useEffect(() => {
     const back = () => { const p = readPlace(); setMoved(null); setTab(p.tab); setOpen(p.book); setQuery(p.q); setGenre(p.genre); };
     addEventListener("popstate", back);
+    /* An old ?tab=&b= address becomes its path. */
+    const p = readPlace(); writePlace(p.tab, p.book, p.q, false, p.genre);
     return () => removeEventListener("popstate", back);
   }, []);
 

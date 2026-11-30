@@ -1,16 +1,16 @@
 import type { CSSProperties } from "react";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { accentRamp, AppLockup } from "@kimono/ui";
 import { crestSvg } from "@kimono/ui/crest";
 import { db, DriveProblem, linkedSpace } from "@/lib/drive";
 import { driveConfig, driveIdentity } from "@/lib/drive/config";
 import { getPlatformSettings } from "@/lib/settings";
-import { GuestDrive } from "../../(shell)/drive/drive-app";
-import "../../(shell)/drive/drive.css";
+import { GuestDrive } from "../../../(shell)/drive/drive-app";
+import "../../../(shell)/drive/drive.css";
 
-type Props = { params: Promise<{ token: string }> };
+type Props = { params: Promise<{ token: string; folder?: string[] }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 /** Whether links open anything at all: Drive on, and public links allowed. */
 async function linksOn() {
@@ -34,11 +34,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: space ? space.name : "Link", robots: { index: false, follow: false }, referrer: "no-referrer" };
 }
 
-/** A space opened by its link: the Drive sheet, with no sign-in and nothing about who is in it. */
-export default async function SharedSpacePage({ params }: Props) {
+/** A space opened by its link (/s/<token>[/<folder>]): the Drive sheet, with no sign-in and nothing about who is in it. */
+export default async function SharedSpacePage({ params, searchParams }: Props) {
   const settings = await linksOn();
   if (!settings) notFound();
-  const { token } = await params;
+  const { token, folder: path } = await params;
+  if ((path?.length ?? 0) > 1) notFound();
+  /* An older address kept the folder in the query (?folder=…): it moves to the path. */
+  const query = await searchParams;
+  const one = (key: string) => { const value = query[key]; return Array.isArray(value) ? value[0] : value; };
+  const folder = one("folder"), file = one("file");
+  if (folder) redirect(`/s/${encodeURIComponent(token)}/${encodeURIComponent(folder)}${file ? `?file=${encodeURIComponent(file)}` : ""}`);
   const space = spaceFor(token);
   const app = await driveIdentity(settings);
   const ramp = accentRamp(app.accent);

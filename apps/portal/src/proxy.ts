@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ROUTE_HEADER, ROUTE_KEY_HEADER, routeKey } from "./lib/route-mark";
+import { linkBot } from "./lib/link-bot";
 
 /**
  * /api/v1 answers the phone app from any origin when it shows a bearer token.
@@ -48,8 +49,17 @@ function mcp(request: NextRequest) {
   return response;
 }
 
+/* The apps' pages, for the link bots: they never sign in, so they're shown the app's card (app/link-preview) instead of the sign-in page. */
+const previewed = /^\/(?:music|watch|books|notes|drive|code|times|prayer|vpn)(?:\/|$)/;
+
 export function proxy(request: NextRequest) {
-  if (!request.nextUrl.pathname.startsWith("/api/v1/")) return mcp(request);
+  const path = request.nextUrl.pathname;
+  if (request.method === "GET" && (path === "/" || previewed.test(path)) && linkBot.test(request.headers.get("user-agent") || "")) {
+    const headers = new Headers(request.headers);
+    headers.set("x-kimono-preview-path", `${path}${request.nextUrl.search}`);
+    return NextResponse.rewrite(new URL("/link-preview", request.url), { request: { headers } });
+  }
+  if (!path.startsWith("/api/v1/")) return path === "/mcp" || path.startsWith("/mcp/") || path.startsWith("/.well-known/") ? mcp(request) : NextResponse.next();
   if (request.method === "OPTIONS") {
     const asked = request.headers.get("access-control-request-headers")?.toLowerCase() || "";
     if (!asked.includes("authorization") && request.nextUrl.pathname !== "/api/v1/sign-in") return new NextResponse(null, { status: 204 });
@@ -67,4 +77,4 @@ export function proxy(request: NextRequest) {
 
 /* Uploads stream their bodies straight to disk; a proxy in front would buffer them.
    The rest of the Notes address is sent to the Portal by the appliance's proxy (lib/deployment.ts). */
-export const config = { matcher: ["/api/v1/((?!drive/uploads).*)", "/mcp", "/mcp/:path*", "/.well-known/oauth-protected-resource/:path*", "/.well-known/oauth-authorization-server/:path*"] };
+export const config = { matcher: ["/", "/music/:path*", "/watch/:path*", "/books/:path*", "/notes/:path*", "/drive/:path*", "/code/:path*", "/times/:path*", "/prayer/:path*", "/vpn/:path*", "/api/v1/((?!drive/uploads).*)", "/mcp", "/mcp/:path*", "/.well-known/oauth-protected-resource/:path*", "/.well-known/oauth-authorization-server/:path*"] };

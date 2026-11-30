@@ -36,19 +36,37 @@ export const PROFILE_PICKER = false;
 let partyInUrl: string | null = null;
 const readParty = () => { try { return new URLSearchParams(window.location.search).get("party"); } catch { return null; } };
 
-function readPlace(): { page: Page; title: string | null } {
+/*
+ * Where you are is a real path: /watch, /watch/list, /watch/friends, /watch/settings, /watch/hot;
+ * a title is /watch/title/<id> and playing it /watch/title/<id>/play (a film) or …/s1e3 (an episode).
+ * A title opened over My list keeps "list" in the history entry, so closing it lands back there.
+ * The old ?p=&t= addresses still open the same place.
+ */
+type Playing = { season: number; episode: number } | "film";
+type Place = { page: Page; title: string | null; play: Playing | null };
+const pages: Page[] = ["hot", "list", "friends", "settings"];
+const asPage = (p: unknown): Page => (pages.includes(p as Page) ? (p as Page) : "home");
+function readPlace(): Place {
+  const parts = window.location.pathname.split("/").slice(2).filter(Boolean).map((part) => { try { return decodeURIComponent(part); } catch { return part; } });
   const q = new URLSearchParams(window.location.search);
-  const page = q.get("p");
-  return { page: page === "hot" || page === "list" || page === "friends" || page === "settings" ? page : "home", title: q.get("t") };
+  if (parts[0] === "title" && parts[1]) {
+    const ep = /^s(\d+)e(\d+)$/i.exec(parts[2] ?? "");
+    const play: Playing | null = ep ? { season: Number(ep[1]), episode: Number(ep[2]) } : parts[2] === "play" ? "film" : null;
+    return { page: asPage((window.history.state as { kwPage?: unknown } | null)?.kwPage), title: parts[1], play };
+  }
+  return { page: asPage(parts[0] ?? q.get("p")), title: q.get("t"), play: null };
 }
-function writePlace(page: Page, title: string | null, push: boolean) {
-  const q = new URLSearchParams();
-  if (page !== "home") q.set("p", page);
-  if (title) q.set("t", title);
-  if (partyInUrl) q.set("party", partyInUrl);
-  const url = `/watch${q.size ? `?${q}` : ""}`;
+function placeUrl({ page, title, play }: Place) {
+  const path = title
+    ? `/watch/title/${encodeURIComponent(title).replace(/%3A/gi, ":")}${play === "film" ? "/play" : play ? `/s${play.season}e${play.episode}` : ""}`
+    : page === "home" ? "/watch" : `/watch/${page}`;
+  return `${path}${partyInUrl ? `?party=${encodeURIComponent(partyInUrl)}` : ""}`;
+}
+function writePlace(page: Page, title: string | null, push: boolean, play: Playing | null = null) {
+  const url = placeUrl({ page, title, play });
   if (`${window.location.pathname}${window.location.search}` === url) return;
-  if (push) window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
+  const state = { kwPage: page };
+  if (push) window.history.pushState(state, "", url); else window.history.replaceState(state, "", url);
 }
 
 /** For a poll's setState: the same value as before when nothing changed, so nothing re-renders. */
@@ -78,7 +96,12 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
   const [toast, setToast] = useState<{ text: string; at: number } | null>(null);
   const [marks, setMarks] = useState<Record<string, Marks>>({});
   const [scrolled, setScrolled] = useState(false);
-  const [playing, setPlaying] = useState(false);
+  /* Opened straight on a play address: playing from the first frame (a party's link goes its own way). */
+  const [playing, setPlaying] = useState(() => { const p = readPlace(); return Boolean(p.play && p.title && !readParty()); });
+  const playingRef = useRef(playing);
+  useLayoutEffect(() => { playingRef.current = playing; }, [playing]);
+  /** Whether the player's address was pushed from here, so leaving it is a step back rather than a new entry. */
+  const playPushed = useRef(false);
   const [refreshKey, setRefreshKey] = useState(0);
   /* This person's settings: the player reads its subtitle look from here, Settings writes them. */
   const [prefs, setPrefs] = useState<Prefs | null>(null);
@@ -94,6 +117,11 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
     const back = () => {
       const p = readPlace();
       setPage(p.page);
+      /* Back out of the player closes it; Forward into a play address plays it again. */
+      if (!p.play) { playPushed.current = false; player.current?.stop(); }
+      else if (!playingRef.current && p.title) { playPushed.current = true; setPlaying(true); player.current?.start(p.title, p.play === "film" ? undefined : p.play); }
+      /* The party left behind in an old entry stays out of the address. */
+      writePlace(p.page, p.title, false, p.play);
       /* Back from a title's page: it closes the way its × does, then goes. */
       if (sheetIdRef.current && !p.title) setSheetLeaving(true);
       else { setSheetLeaving(false); setSheetId(p.title); }
@@ -101,6 +129,14 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
+  /* Arriving: an old ?p=&t= address becomes its path, and a play address plays (a party's link goes its own way). */
+  useEffect(() => {
+    if (!profile) return;
+    const p = readPlace();
+    writePlace(p.page, p.title, false, p.play);
+    if (p.play && p.title && !readParty()) player.current?.start(p.title, p.play === "film" ? undefined : p.play);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when there's someone watching
+  }, [Boolean(profile)]);
   const pick = (p: Person) => {
     if (p.username !== me.username) { say(`Only ${p.name.split(" ")[0] || p.username} can open their profile`); return; }
     setPicking(p.username);
@@ -249,7 +285,15 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
   const onParty = useCallback((id: string | null) => {
     partyInUrl = id;
     /* In a party the player is the page: no title sheet under it. */
-    writePlace(readPlace().page, id ? null : readPlace().title, false);
+    const p = readPlace();
+    writePlace(p.page, p.title, false, p.play);
+  }, []);
+  /* What's playing goes in the address: a new entry when it starts, the same one as episodes go by. */
+  const onPlace = useCallback((id: string, ep: { season: number; episode: number } | null) => {
+    const p = readPlace();
+    const push = !p.play;
+    if (push) playPushed.current = true;
+    writePlace(p.page, id, push, ep ?? "film");
   }, []);
   const startParty = async (invite: string[], copy: boolean) => {
     const what = asking;
@@ -276,6 +320,13 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
 
   const exitPlayer = useCallback((changed: boolean) => {
     setPlaying(false);
+    /* Off the player's address: back to the entry it came from, or (opened straight on it) to the title's page. */
+    const p = readPlace();
+    if (p.play) {
+      if (playPushed.current) window.history.back();
+      else { writePlace(p.page, p.title, false); setSheetLeaving(false); setSheetId(p.title); }
+    }
+    playPushed.current = false;
     if (changed) { void loadHome(filterRef.current); setRefreshKey(Date.now()); }
   }, [loadHome]);
 
@@ -331,10 +382,10 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
       </div>}
       {searching ? <SearchPage onClose={() => setSearching(false)} /> : null}
       {sheetId && profile ? <TitleSheet key={sheetId} id={sheetId} onClose={closeSheet} refreshKey={refreshKey} leaving={sheetLeaving} /> : null}
-      <Player ref={player} onExit={exitPlayer} me={me.username} people={people} onTogether={fromPlayer} onParty={onParty} />
+      <Player ref={player} onExit={exitPlayer} me={me.username} people={people} onTogether={fromPlayer} onParty={onParty} onPlace={onPlace} />
       <JoinAsks open={playing} partyOf={() => player.current?.party() ?? null} where={() => player.current?.where() ?? null} onJoin={joinParty} />
       {asking ? <TogetherDialog people={people.filter((p) => p.username.toLowerCase() !== me.username.toLowerCase())} friends={friends} onStart={(list, copy) => void startParty(list, copy)} onClose={() => setAsking(null)} /> : null}
-      {arriving && profile && !playing ? <Arriving id={arriving} people={people} onJoin={() => joinParty(arriving)} onClose={() => { setArriving(null); partyInUrl = null; writePlace(readPlace().page, readPlace().title, false); }} /> : null}
+      {arriving && profile && !playing ? <Arriving id={arriving} people={people} onJoin={() => joinParty(arriving)} onClose={() => { setArriving(null); partyInUrl = null; const p = readPlace(); writePlace(p.page, p.title, false, p.play); }} /> : null}
       {invite && profile && !playing && !arriving ? <div className="kw-invite" role="status">
         <InviteFace person={people.find((x) => x.username.toLowerCase() === invite.host) ?? { username: invite.host, name: invite.hostName, picture: null }} />
         <div><b>{invite.hostName.split(" ")[0]} is watching {invite.title?.name ?? "something"}</b><span>{invite.season ? `S${invite.season}:E${invite.episode} · ` : ""}Watch together?</span></div>

@@ -16,6 +16,7 @@ import { FriendNow, isLiveNow } from "@/components/friend-now";
 import { portalOrigin } from "@/lib/account";
 import { activityOf, friendsList, type ActivityView } from "@/lib/friends";
 import type { RailApp } from "@/components/rail";
+import { codeHref } from "./code/address";
 import type { ReactNode } from "react";
 
 /*
@@ -53,11 +54,11 @@ export default async function HomePage() {
           <h2 className="home-section-title">Now</h2>
           <div className="home-glances">
             {glance.chats ? <Glance app={byId.get("kimono-code")} title="Kimono AI" href="/code" note={glance.chatTotals?.working ? `${glance.chatTotals.working} working` : undefined}>
-              {glance.chats.length ? glance.chats.slice(0, 3).map((chat) => <Line key={chat.id} href={`/code#w=${chat.id}`} mark={<span className={chat.working ? "home-dot is-live" : "home-dot"} />} title={chat.title} detail={[chat.project, chat.working ? "working" : ago(chat.at)].filter(Boolean).join(" · ")} />)
+              {glance.chats.length ? glance.chats.slice(0, 3).map((chat) => <Line key={chat.id} href={codeHref({ w: chat.id })} mark={<span className={chat.working ? "home-dot is-live" : "home-dot"} />} title={chat.title} detail={[chat.project, chat.working ? "working" : ago(chat.at)].filter(Boolean).join(" · ")} />)
                 : <Line href="/code" mark={<InkBlot seed="new-chat" tint="#a84d63"><span className="home-plus">+</span></InkBlot>} title="Start a chat" />}
             </Glance> : null}
-            {glance.files ? <Glance app={byId.get("kimono-drive")} title="Recent in Drive" href="/drive?view=recent" note={glance.fileTotals?.today ? `${glance.fileTotals.today} today` : undefined}>
-              {glance.files.length ? glance.files.slice(0, 3).map((file) => <Line key={file.id} href={`/drive?space=${encodeURIComponent(file.spaceId)}&file=${encodeURIComponent(file.id)}`} mark={<InkBlot seed={file.id} tint="#8a7c77"><span className="home-ext">{extension(file.name)}</span></InkBlot>} title={file.name} detail={[file.space, ago(file.at)].filter(Boolean).join(" · ")} />)
+            {glance.files ? <Glance app={byId.get("kimono-drive")} title="Recent in Drive" href="/drive/recent" note={glance.fileTotals?.today ? `${glance.fileTotals.today} today` : undefined}>
+              {glance.files.length ? glance.files.slice(0, 3).map((file) => <Line key={file.id} href={`/drive/${encodeURIComponent(file.spaceId)}?file=${encodeURIComponent(file.id)}`} mark={<InkBlot seed={file.id} tint="#8a7c77"><span className="home-ext">{extension(file.name)}</span></InkBlot>} title={file.name} detail={[file.space, ago(file.at)].filter(Boolean).join(" · ")} />)
                 : <Line href="/drive" mark={<InkBlot seed="drive-empty" tint="#a84d63"><span className="home-plus">+</span></InkBlot>} title="Add your first file" />}
             </Glance> : null}
             {activity.length ? <Glance title="Friends" href="/account/friends">

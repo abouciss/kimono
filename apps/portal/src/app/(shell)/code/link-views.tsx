@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { InkBlot, InkLoader } from "@kimono/ui";
 import { useCrossTo } from "@/components/crossing";
 import { code } from "./api";
+import { codeHref } from "./address";
 import { ArtifactFrame, SceneBar, type SceneControl, type SceneState } from "./artifact-frame";
 import { Icon } from "./icons";
 
@@ -21,7 +22,7 @@ export function JoinChat({ token }: { token: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const crossTo = useCrossTo();
   useEffect(() => {
-    code.join(token).then((w) => crossTo("kakejiku", `/code#w=${encodeURIComponent(w.id)}`), (error) => setProblem(problemText(error)));
+    code.join(token).then((w) => crossTo("kakejiku", codeHref({ w: w.id })), (error) => setProblem(problemText(error)));
   }, [token, crossTo]);
   return <div className="cd cd-guest"><div className="cd-sheet cd-empty cd-link-note">{problem ? <p>{problem}</p> : <InkLoader label="Opening" className="cd-artifact-loading" />}</div></div>;
 }

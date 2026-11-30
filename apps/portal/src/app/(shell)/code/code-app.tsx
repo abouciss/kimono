@@ -27,6 +27,7 @@ import { Markdown } from "./markdown";
 import { ArtifactFrame, SceneBar, type FrameProblem, type SceneControl, type SceneState } from "./artifact-frame";
 import { Picker } from "./picker";
 import { Dictation, joinSaid } from "./dictation";
+import { codeHref, codePlaceOf } from "./address";
 import type { Answer as KeptAnswer, KeptTake as KeptTakeEntry } from "@/lib/code/feedback";
 
 /*
@@ -47,20 +48,17 @@ const openOutside = (url: string) => { window.open(url, "_blank", "noopener,nore
 const saveAs = (url: string, name: string) => { const link = document.createElement("a"); link.href = url; link.download = name; link.rel = "noopener"; document.body.append(link); link.click(); link.remove(); };
 
 /*
- * Code's screens (which task, which view, a new task) live after the # in the
- * address. Back and forward then move between screens inside this page; a
- * query string would make Next.js treat each one as a new page to fetch, and
- * going back would wait on that.
+ * Code's screens (which chat, which tab, a new chat) are paths under /code
+ * (address.ts), all served by one catch-all page. Moving between them is a
+ * pushState: Next.js picks the new address up into its router without asking
+ * the server for anything, so it stays instant, and back and forward move
+ * between screens inside this page.
  */
 const codeNav = "kimono-code-nav";
-/* Where these screens live. */
-const codeHome = "/code";
 function goTo(to: Record<string, string | null>, replace = false) {
-  const next = new URLSearchParams();
-  for (const [key, value] of Object.entries(to)) if (value) next.set(key, value);
-  const url = `${codeHome}${next.size ? `#${next}` : ""}`;
-  /* Keep Next.js's own history state, so its back button handling sees this as the same page. */
-  if (replace) window.history.replaceState(window.history.state, "", url); else window.history.pushState(window.history.state, "", url);
+  const url = codeHref(to);
+  /* null, not Next.js's own state: its patched pushState then copies that state over and syncs the router to the new path. */
+  if (replace) window.history.replaceState(null, "", url); else window.history.pushState(null, "", url);
   setDrawer(false);
   window.dispatchEvent(new Event(codeNav));
 }
@@ -68,16 +66,20 @@ function goTo(to: Record<string, string | null>, replace = false) {
 /** A phone or tablet: a touch screen whose keyboard covers half of it. */
 const onTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
-function hashNow() { return window.location.hash.slice(1); }
+function placeNow() { return window.location.href; }
 function subscribeNav(listener: () => void) {
-  window.addEventListener("hashchange", listener);
   window.addEventListener("popstate", listener);
   window.addEventListener(codeNav, listener);
-  return () => { window.removeEventListener("hashchange", listener); window.removeEventListener("popstate", listener); window.removeEventListener(codeNav, listener); };
+  return () => { window.removeEventListener("popstate", listener); window.removeEventListener(codeNav, listener); };
 }
+/* The screen this address names; an old /code#… one is read too, until it's moved into the path. */
 function useCodeParams() {
-  const hash = useSyncExternalStore(subscribeNav, hashNow, () => "");
-  return useMemo(() => new URLSearchParams(hash), [hash]);
+  const href = useSyncExternalStore(subscribeNav, placeNow, () => "");
+  return useMemo(() => {
+    if (!href) return new URLSearchParams();
+    const url = new URL(href);
+    return new URLSearchParams(codePlaceOf(url.pathname, url.search, url.hash).place);
+  }, [href]);
 }
 
 /** A clock that ticks once a second while something is running. */
@@ -455,9 +457,14 @@ export function CodeApp({ blocked, admin, driveApp, me }: { blocked: string | nu
   const book = usePeopleBook();
   const viewer = useMemo<Viewer>(() => ({ me, guest: false, people: book }), [me, book]);
   const params = useCodeParams();
-  /* Old links carried the screen in the query string: move it after the #, once. */
+  /* Old links carried the screen after the # (/code#w=<chat>) or in the query (/code?connections=1): move it into the path, once. */
   useEffect(() => {
-    if (window.location.search) goTo(Object.fromEntries(new URLSearchParams(window.location.search)), true);
+    const { pathname, search, hash } = window.location;
+    const { place, old } = codePlaceOf(pathname, search, hash);
+    if (!old) return;
+    /* a turn later, once Next.js has patched history, so its router hears the new path */
+    const timer = setTimeout(() => goTo(place, true));
+    return () => clearTimeout(timer);
   }, []);
   const current = params.get("w");
   /* Connections: the apps this person has connected, a page of its own in the list. */
@@ -544,9 +551,8 @@ export function CodeApp({ blocked, admin, driveApp, me }: { blocked: string | nu
     /* going anywhere shuts it, the browser's own back included */
     const left = () => setDrawer(false);
     window.addEventListener("keydown", shut);
-    window.addEventListener("hashchange", left);
     window.addEventListener("popstate", left);
-    return () => { window.removeEventListener("keydown", shut); window.removeEventListener("hashchange", left); window.removeEventListener("popstate", left); };
+    return () => { window.removeEventListener("keydown", shut); window.removeEventListener("popstate", left); };
   }, [drawer]);
   const running = workspaces?.some((w) => w.turn?.state === "running") ?? false;
   const now = useNow(running);
@@ -908,7 +914,7 @@ function MemoryPage({ page, profile, now, onProfile }: { page: string; profile: 
           else {
             next = await code.remember(shownText, shownTitle);
             const made = next.memories.find((m) => m.source === "person" && m.text === words.replace(/\r\n?/g, "\n"));
-            if (made) { setId(made.id); window.history.replaceState(null, "", `/code#memory=1&page=${made.id}`); }
+            if (made) { setId(made.id); window.history.replaceState(null, "", codeHref({ memory: "1", page: made.id })); }
           }
           onProfile(next);
           setState("saved");
@@ -1161,7 +1167,7 @@ function SpaceChip({ name }: { name: string }) {
   const space = useContext(MarksContext).spaces.get(name.toLowerCase());
   if (!space) return <span className="cd-spacechip"><SpaceCrest name={name} />{name}</span>;
   /* Inside a tool call's row the click opens Drive, not the row. */
-  return <Crossing kind="kakejiku" className="cd-spacechip" href={`/drive?space=${encodeURIComponent(space.id)}`} title={`Open ${space.name} in Drive`} onClick={(event) => event.stopPropagation()}>
+  return <Crossing kind="kakejiku" className="cd-spacechip" href={`/drive/${encodeURIComponent(space.id)}`} title={`Open ${space.name} in Drive`} onClick={(event) => event.stopPropagation()}>
     <SpaceCrest name={name} />{name}
   </Crossing>;
 }
@@ -1170,7 +1176,7 @@ function SpaceChip({ name }: { name: string }) {
 function DriveName({ space, node, children }: { space: string; node?: string; children: React.ReactNode }) {
   const known = useContext(MarksContext).spaces.get(space.toLowerCase());
   if (!known || !node) return <b>{children}</b>;
-  return <Crossing kind="kakejiku" className="cd-drivename" href={`/drive?space=${encodeURIComponent(known.id)}&file=${encodeURIComponent(node)}`} onClick={(event) => event.stopPropagation()}>{children}</Crossing>;
+  return <Crossing kind="kakejiku" className="cd-drivename" href={`/drive/${encodeURIComponent(known.id)}?file=${encodeURIComponent(node)}`} onClick={(event) => event.stopPropagation()}>{children}</Crossing>;
 }
 
 /** Kimono Drive's own mark. */
@@ -2127,14 +2133,14 @@ function WorkspaceView({ projects, workspace, others, tab: asked, path, blocked,
               <ShareButton onClick={() => setSharing(true)} />
               <FolderChip workspace={workspace} projects={projects} />
               {workspace.preview && !workspace.preview.stopped ? <button type="button" className="cd-linkbutton" onClick={() => openOutside(workspace.preview!.url)}><Icon name="open" />Open app</button> : null}
-              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive?space=${workspace.drive!.spaceId}&folder=${workspace.drive!.folderId}`)}><Icon name="folder" /></button> : null}
+              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive/${encodeURIComponent(workspace.drive!.spaceId)}/${encodeURIComponent(workspace.drive!.folderId)}`)}><Icon name="folder" /></button> : null}
             </div>
           : <div className="cd-ws-acts">
               <ShareButton onClick={() => setSharing(true)} />
               {workspace.preview && !workspace.preview.stopped ? <button type="button" className="cd-linkbutton" onClick={() => openOutside(workspace.preview!.url)}><Icon name="open" />Open app</button> : null}
               {workspace.pullRequest ? <button type="button" className="cd-linkbutton" onClick={() => openOutside(workspace.pullRequest!.url)}><Icon name="pr" />Pull request #{workspace.pullRequest.number}</button> : null}
               <button type="button" className="cd-roundbutton" aria-label="Open in Kimono Git" title="Open in Kimono Git" onClick={() => openOutside(`/api/v1/code/workspaces/${workspace.id}/git`)}><Icon name="branch" /></button>
-              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive?space=${workspace.drive!.spaceId}&folder=${workspace.drive!.folderId}`)}><Icon name="folder" /></button> : null}
+              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive/${encodeURIComponent(workspace.drive!.spaceId)}/${encodeURIComponent(workspace.drive!.folderId)}`)}><Icon name="folder" /></button> : null}
               {workspace.hosted
                 ? <Seal type="button" compact tone="quiet" busy={deployingNow} disabled={running || Boolean(blocked)} onClick={deploy}>Update site</Seal>
                 : <Seal type="button" compact tone={workspace.pullRequest ? "quiet" : "primary"} busy={publishing} disabled={running || Boolean(blocked)} onClick={() => void publish()}>
@@ -2821,7 +2827,7 @@ function ShareChat({ workspace, onClose }: { workspace: Workspace; onClose: () =
   const writers = Boolean(sharing && (sharing.people.some((p) => p.access === "edit") || sharing.link?.access === "edit"));
   const general = sharing?.link?.access ?? "off";
   /* With the link off, the address still opens it for the people invited. */
-  const url = sharing?.link ? chatLinkUrl(sharing.link.token) : `${window.location.origin}/code#w=${workspace.id}`;
+  const url = sharing?.link ? chatLinkUrl(sharing.link.token) : `${window.location.origin}${codeHref({ w: workspace.id })}`;
   return <ShareDialog title={workspace.title} onClose={onClose}
     footer={<>
       {problem ? <span className="cd-problem" role="alert">{problem}</span> : copyProblem ? <input className="cd-share-url" readOnly value={copyProblem} aria-label="Link" onFocus={(event) => event.target.select()} /> : null}

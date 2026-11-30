@@ -341,7 +341,7 @@ export function dropRecommendationOf(username: string, id: string) {
 export type ActivityView = Omit<Activity, "from"> & { from: Person; appName: string };
 
 const recommendationHref = (r: Recommendation) =>
-  r.app === "watch" ? `/watch?t=${encodeURIComponent(r.itemId)}` : r.app === "books" ? `/books?b=${encodeURIComponent(r.itemId)}`
+  r.app === "watch" ? `/watch/title/${encodeURIComponent(r.itemId)}` : r.app === "books" ? `/books/book/${encodeURIComponent(r.itemId).replace(/%3A/gi, ":")}`
     : r.app === "music" && /^dz:\d+$/.test(r.itemId) ? `/music/song/${r.itemId.slice(3)}`
     : r.app === "music" && /^yt:[A-Za-z0-9_-]{11}$/.test(r.itemId) ? `/music/song/yt-${r.itemId.slice(3)}` : null;
 
@@ -365,7 +365,7 @@ export async function activityOf(username: string, origin: string, limit = 8): P
     ...books.map((b) => ({
       kind: b.state === "read" ? "read" as const : "reading" as const, app: "books", from: b.username,
       itemId: b.book.key, title: b.book.title, subtitle: b.book.authors[0] ?? null, cover: b.book.cover,
-      href: `/books?b=${encodeURIComponent(b.book.key)}`, at: Date.parse(b.updatedAt), progress: b.state === "reading" ? b.fraction : null,
+      href: `/books/book/${encodeURIComponent(b.book.key).replace(/%3A/gi, ":")}`, at: Date.parse(b.updatedAt), progress: b.state === "reading" ? b.fraction : null,
     })),
     ...receivedBy(db, u).map((r) => ({
       kind: "recommended" as const, app: r.app, from: r.from, itemId: r.itemId, title: r.title, subtitle: r.subtitle, cover: r.cover,
