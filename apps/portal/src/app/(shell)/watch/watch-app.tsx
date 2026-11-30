@@ -411,7 +411,7 @@ function AccountMenu({ profile, people, parties, onJoin, onSwitch, phoneApp }: {
 
 /* ───── Watch together: who to ask, and arriving by a link ───── */
 function InviteFace({ person }: { person: Person }) {
-  return <Portrait name={person.name} username={person.username} picture={person.picture} tint className="kw-face-s" />;
+  return <Portrait name={person.name} username={person.username} picture={person.picture} className="kw-face-s" />;
 }
 
 /** Writes [text] to the clipboard once it's known, starting now so the click still counts (Safari asks that). */
