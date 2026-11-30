@@ -73,6 +73,9 @@ import app.kimono.ui.kimonoIcon
 object Opening { val route = kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
 
 /** The bar's Chats asks Kimono AI's chat screen to slide its drawer out; the ask waits for one to open. */
+/** Kimono AI's chat screens: a new chat, a chat. */
+val AiChatRoutes = setOf("code", "ai/new", "ai/new/{in}", "code/{id}")
+
 object AiDrawerAsk { val open = kotlinx.coroutines.flow.MutableStateFlow(false) }
 
 /** One place in the bar: a room to go to, or something to do. */
@@ -131,7 +134,7 @@ fun RoomBar(app: RoomApp, route: String?, launcherApp: LauncherApp?, me: Account
                 CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (selected) scheme.primary else scheme.onSurfaceVariant) { icon() }
             }
         }
-        @Composable fun RowScope.place(room: Room) = slot(route == room.route, room.label, { if (room.action) startTask() else go(room.route) }) {
+        @Composable fun RowScope.place(room: Room) = slot(route == room.route || (room.route == "ai/chats" && route in AiChatRoutes), room.label, { if (room.action) startTask() else go(room.route) }) {
             Icon(kimonoIcon(room.icon), null, Modifier.size(24.dp))
         }
         /*

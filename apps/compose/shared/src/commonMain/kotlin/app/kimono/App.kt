@@ -295,7 +295,16 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
     /* Kimono's suite down the rail, the same in every app. */
     val railApps = model.drive.launcher.collectAsState().value?.let { app.kimono.screens.suiteOf(it) }.orEmpty()
     fun roomGo(to: String) { if (to == "notes") notes.go(app.kimono.screens.NotePlace.All); goTab(to) }
-    fun roomTask() { when (roomApp?.id) { app.kimono.data.Notes.APP_ID -> notes.askSearch(); app.kimono.data.Code.APP_ID -> { AiDrawerAsk.open.value = true; if (route == "ai/connections" || route == "ai/memory") goTab("code") } } }
+    /*
+     * Chats: in a chat it slides the chat list out (or back). From For you or Connections it goes
+     * to the chat: back to the one left open beneath, or a new one if there's none.
+     */
+    fun chatsPressed() {
+        if (route in AiChatRoutes) { AiDrawerAsk.open.value = true; return }
+        val open = nav.currentBackStack.value.lastOrNull { it.destination.route in AiChatRoutes }?.destination?.route
+        if (open == null || !nav.popBackStack(open, inclusive = false)) goTab("code")
+    }
+    fun roomTask() { when (roomApp?.id) { app.kimono.data.Notes.APP_ID -> notes.askSearch(); app.kimono.data.Code.APP_ID -> chatsPressed() } }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
