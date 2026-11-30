@@ -724,6 +724,9 @@ private fun PlaceSheet(prayers: Prayers, platform: Platform, mine: PrayerMine?, 
     var locating by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) }
+    /* Opened with nothing typed: the mosques around your place. */
+    var around by remember { mutableStateOf<List<PrayerPlace>>(emptyList()) }
+    LaunchedEffect(Unit) { if (mine?.place != null) try { around = prayers.aroundMine() } catch (_: KimonoProblem) {} }
     LaunchedEffect(query) {
         val q = query.trim()
         if (q.length < 2) { if (!locating) found = null; return@LaunchedEffect }
@@ -748,7 +751,7 @@ private fun PlaceSheet(prayers: Prayers, platform: Platform, mine: PrayerMine?, 
                     BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                        decorationBox = { inner -> Box { if (query.isEmpty()) Text("Mosque name or link", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); inner() } })
+                        decorationBox = { inner -> Box { if (query.isEmpty()) Text("Mosque, city or link", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); inner() } })
                     if (looking) InkLoader(size = 26.dp)
                 }
             }
@@ -770,13 +773,26 @@ private fun PlaceSheet(prayers: Prayers, platform: Platform, mine: PrayerMine?, 
                 if (list.isEmpty() && !looking) Text("Not added here yet. Paste its Mawaqit or MasjidBox link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PlaceList(list, mine?.place?.id, picking, ::pick)
                 if (list.isNotEmpty()) Text("Mosques from © OpenStreetMap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (mine?.recent.orEmpty().isNotEmpty()) {
-                Text("Recent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
-                PlaceList(mine!!.recent, mine.place?.id, picking, ::pick, forget = { place -> scope.launch { try { prayers.forget(place.id) } catch (p: KimonoProblem) { problem = p.message } } })
+            } else {
+                val recent = mine?.recent.orEmpty()
+                if (recent.isNotEmpty()) {
+                    Text("Recent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                    PlaceList(recent, mine?.place?.id, picking, ::pick, forget = { place -> scope.launch { try { prayers.forget(place.id) } catch (p: KimonoProblem) { problem = p.message } } })
+                }
+                val nearby = around.filter { a -> recent.none { it.id == a.id } }
+                if (nearby.isNotEmpty()) {
+                    Text("Nearby", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                    PlaceList(nearby, mine?.place?.id, picking, ::pick)
+                    Text("Mosques from © OpenStreetMap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
 }
+
+private fun distanceLabel(km: Double): String =
+    if (km < 1) "${(kotlin.math.round(km * 1000 / 50) * 50).toInt()} m"
+    else if (km < 10) "${kotlin.math.round(km * 10) / 10} km" else "${kotlin.math.round(km).toInt()} km"
 
 @Composable
 private fun PlaceList(places: List<PrayerPlace>, chosen: String?, picking: String?, pick: (PrayerPlace) -> Unit, forget: ((PrayerPlace) -> Unit)? = null) {
@@ -790,7 +806,7 @@ private fun PlaceList(places: List<PrayerPlace>, chosen: String?, picking: Strin
                     }
                     Column(Modifier.weight(1f)) {
                         Text(place.name, style = MaterialTheme.typography.bodyLarge, fontWeight = if (place.id == chosen) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        place.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        listOfNotNull(place.away?.let(::distanceLabel), place.detail).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     when {
                         picking == place.id -> InkLoader(size = 24.dp)

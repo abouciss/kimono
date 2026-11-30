@@ -438,12 +438,23 @@ function Picker({ mine, accent, onClose, onChosen }: { mine: Mine; accent: strin
     call<Mine>("", { method: "PUT", body: JSON.stringify({ id: p.id }) }).then(onChosen).catch((e: Error) => { setProblem(e.message); setBusy(null); });
   };
 
+  /* Opened with nothing typed: the mosques around your place. */
+  const [around, setAround] = useState<Place[] | null>(null);
+  useEffect(() => { if (mine.place) call<{ places: Place[] }>("/search?near=mine").then((r) => setAround(r.places)).catch(() => {}); }, [mine.place]);
+  const km = (p: Place) => p.away === undefined ? null : p.away < 1 ? `${Math.round(p.away * 1000 / 50) * 50} m` : `${p.away < 10 ? p.away.toFixed(1) : Math.round(p.away)} km`;
   const list = found ?? mine.recent;
+  const row = (p: Place) => { const on = mine.place?.id === p.id; return <li key={p.id}>
+    <button type="button" className={cx("kp-result", on && "kp-on")} onClick={() => pick(p)} disabled={busy !== null}>
+      <InkBlot seed={p.id} tint={p.kind === "calculated" ? "#d9a441" : accent} className="kp-blot"><Line d={p.kind === "calculated" ? glyphs.pin : glyphs.dome} /></InkBlot>
+      <span className="kp-result-text"><b>{p.name}</b><small>{[km(p), p.detail, kindLabel[p.kind]].filter(Boolean).join(" · ")}</small></span>
+      {busy === p.id ? <MorphLoader tone="plain" label="Choosing" className="kp-spin" /> : on ? <Line d={glyphs.check} /> : null}
+    </button>
+  </li>; };
   return <Sheet title="Your mosque" glyph={glyphs.dome} accent={accent} onClose={onClose}>
     <div className="kp-find">
       <form className="kp-search" onSubmit={submit}>
         <Line d={glyphs.search} />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Mosque name or link" aria-label="Search" enterKeyHint="search" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Mosque, city or link" aria-label="Search" enterKeyHint="search" />
         {busy === "search" ? <MorphLoader tone="plain" label="Searching" className="kp-spin" /> : null}
       </form>
       <Seal tone="quiet" busy={busy === "here"} disabled={busy !== null && busy !== "here"} onClick={here}>Near me</Seal>
@@ -452,15 +463,13 @@ function Picker({ mine, accent, onClose, onChosen }: { mine: Mine; accent: strin
     {found && !found.length ? <p className="kp-note">Not added here yet. Paste its Mawaqit or MasjidBox link.</p> : null}
     {list.length ? <>
       {!found ? <h3 className="kp-h">Recent</h3> : null}
-      <ul className="kp-results">{list.map((p) => { const on = mine.place?.id === p.id; return <li key={p.id}>
-        <button type="button" className={cx("kp-result", on && "kp-on")} onClick={() => pick(p)} disabled={busy !== null}>
-          <InkBlot seed={p.id} tint={p.kind === "calculated" ? "#d9a441" : accent} className="kp-blot"><Line d={p.kind === "calculated" ? glyphs.pin : glyphs.dome} /></InkBlot>
-          <span className="kp-result-text"><b>{p.name}</b><small>{[p.detail, kindLabel[p.kind]].filter(Boolean).join(" · ")}</small></span>
-          {busy === p.id ? <MorphLoader tone="plain" label="Choosing" className="kp-spin" /> : on ? <Line d={glyphs.check} /> : null}
-        </button>
-      </li>; })}</ul>
-      {found?.length ? <p className="kp-credit">Mosques from © OpenStreetMap</p> : null}
+      <ul className="kp-results">{list.map(row)}</ul>
     </> : null}
+    {!found && around?.length ? <>
+      <h3 className="kp-h">Nearby</h3>
+      <ul className="kp-results">{around.filter((p) => !mine.recent.some((r) => r.id === p.id)).map(row)}</ul>
+    </> : null}
+    {found?.length || (!found && around?.length) ? <p className="kp-credit">Mosques from © OpenStreetMap</p> : null}
   </Sheet>;
 }
 

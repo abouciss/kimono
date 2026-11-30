@@ -19,7 +19,7 @@ import kotlinx.serialization.json.put
 
 /** A mosque, or a position worked out by calculation. */
 @Serializable
-data class PrayerPlace(val id: String, val kind: String, val name: String, val detail: String? = null, val url: String? = null)
+data class PrayerPlace(val id: String, val kind: String, val name: String, val detail: String? = null, val url: String? = null, val away: Double? = null)
 
 /** One day: `times` is Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha; `iqama` the congregations of the five. */
 @Serializable
@@ -58,6 +58,10 @@ class Prayers(private val session: Session, private val platform: Platform) {
 
     suspend fun search(q: String): List<PrayerPlace> =
         json.decodeFromString<Found>(session.call("$PATH/search?q=${q.trim().encodeURLQueryComponent()}")).places
+
+    /** The mosques around the place you have now. */
+    suspend fun aroundMine(): List<PrayerPlace> =
+        json.decodeFromString<Found>(session.call("$PATH/search?near=mine")).places
 
     suspend fun near(lat: Double, lon: Double, tz: String): List<PrayerPlace> =
         json.decodeFromString<Found>(session.call("$PATH/search?lat=$lat&lon=$lon&tz=${tz.encodeURLQueryComponent()}")).places

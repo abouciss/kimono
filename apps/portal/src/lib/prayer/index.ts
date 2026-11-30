@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import tzlookup from "@photostructure/tz-lookup";
 import { apiError } from "../api-v1";
 import { getPlatformSettings } from "../settings";
 import { stateDir } from "../state";
@@ -11,7 +12,7 @@ import { prayerConfig, type PrayerConfig } from "./config";
 import { PrayerProblem, type Place, type Timetable } from "./model";
 import {
   calculatedAt, calculatedPlace, calculatedTimes, distance, findMosques, isoDay, linkOf, masjidboxFind, masjidboxFromLink, masjidboxMatch, masjidboxTimes, mawaqitFromLink,
-  mawaqitMatch, mawaqitTimes, parseCalculatedId, validZone, type Fetched, type PlaceRecord,
+  mawaqitMatch, mawaqitTimes, mosquesAround, mosquesNamedAround, parseCalculatedId, townAt, townNamed, validZone, type Fetched, type Found, type PlaceRecord, type Town,
 } from "./sources";
 
 export * from "./model";
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS choices (username TEXT NOT NULL, place TEXT NOT NULL,
 CREATE INDEX IF NOT EXISTS choices_recent ON choices (username, chosen_at DESC);
 CREATE TABLE IF NOT EXISTS guesses (slug TEXT PRIMARY KEY, found INTEGER NOT NULL, checked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS links (token TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS areas (key TEXT PRIMARY KEY, data TEXT NOT NULL, fetched_at INTEGER NOT NULL);
 `);
   migrated = database;
   return database;
@@ -65,7 +67,7 @@ function knownPlace(id: string): PlaceRecord | null {
 
 /* ---------- search ---------- */
 
-export type SearchQuery = { q?: string; lat?: number; lon?: number; tz?: string; near?: { lat: number; lon: number } };
+export type SearchQuery = { q?: string; lat?: number; lon?: number; tz?: string; near?: { lat: number; lon: number }; username?: string; nearMine?: boolean };
 
 /* Names compared without case or accents: "Mosquée" finds "MOSQUEE". */
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -79,12 +81,74 @@ const noteGuess = (slug: string, found: boolean) => {
   db().prepare("INSERT INTO guesses (slug, found, checked_at) VALUES (?, ?, ?) ON CONFLICT (slug) DO UPDATE SET found = excluded.found, checked_at = excluded.checked_at").run(slug, found ? 1 : 0, Date.now());
 };
 
+/** The mosques found, each with its Mawaqit or MasjidBox page when it has one (Mawaqit first), else times calculated where it stands; the whole lot waits a few seconds at most. */
+async function offer(found: Found[]): Promise<PlaceRecord[]> {
+  const matched = await Promise.all(found.map((f) => {
+    const box = masjidboxMatch(f).catch(() => null);
+    return Promise.race([
+      mawaqitMatch(f, guessed, noteGuess).catch(() => null).then(async (m) => m ?? await box),
+      new Promise<null>((done) => setTimeout(() => done(null), 6000)),
+    ]);
+  }));
+  return found.flatMap((f, i) => { const place = matched[i] ?? calculatedAt(f); return place ? [{ ...place, latitude: place.latitude ?? f.lat, longitude: place.longitude ?? f.lon }] : []; });
+}
+
+/* A spot's mosques from Overpass, kept for a month: it's slow, and mosques don't move. */
+const asking = new Map<string, Promise<Found[]>>();
+function around(lat: number, lon: number, metres: number): { kept: Found[] | null; fresh: Promise<Found[]> | null } {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}@${metres}`;
+  const row = db().prepare("SELECT data, fetched_at FROM areas WHERE key = ?").get(key) as { data: string; fetched_at: number } | undefined;
+  const at = { lat, lon };
+  const kept = row ? (JSON.parse(row.data) as Found[]).sort((a, b) => distance(at, a) - distance(at, b)) : null;
+  if (row && Date.now() - row.fetched_at < 30 * 24 * HOUR) return { kept, fresh: null };
+  let fresh = asking.get(key);
+  if (!fresh) {
+    fresh = mosquesAround(lat, lon, metres).then((found) => {
+      db().prepare("INSERT INTO areas (key, data, fetched_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at").run(key, JSON.stringify(found), Date.now());
+      return found;
+    }).finally(() => asking.delete(key));
+    fresh.catch(() => {});
+    asking.set(key, fresh);
+  }
+  return { kept, fresh };
+}
+
+/**
+ * A spot's mosques, nearest first, within 12 km. Overpass knows them by
+ * religion but can be slow: past a few seconds, the ones Photon knows by name
+ * are shown instead, while Overpass carries on and is kept for next time.
+ */
+async function mosquesNear(lat: number, lon: number, town: Town | null): Promise<Found[]> {
+  const { kept, fresh } = around(lat, lon, 12_000);
+  const quick = fresh ? mosquesNamedAround(lat, lon, 12).catch(() => [] as Found[]) : null;
+  const found = fresh ? await Promise.race([fresh.catch(() => null), new Promise<null>((done) => setTimeout(() => done(null), 5000))]) : null;
+  const list = found?.length ? found : kept?.length ? kept : quick ? await quick : [];
+  /* OpenStreetMap's mosques often leave out their town: the town's own, so their times are worked out the way that country does. */
+  return list.slice(0, 24).map((f) => ({ ...f, city: f.city || town?.name || "", code: f.code || town?.code || null, country: f.country || town?.detail.split(", ").pop() || "" }));
+}
+
+/** Nearest first; those with no position, and calculated times, after. */
+function byDistance(places: PlaceRecord[], from: { lat: number; lon: number }): PlaceRecord[] {
+  const km = (p: PlaceRecord) => p.kind === "calculated" && p.name === "Where you are" ? Infinity : typeof p.latitude === "number" && typeof p.longitude === "number" ? distance(from, { lat: p.latitude, lon: p.longitude }) : 1e6;
+  return places.map((p) => [km(p), p] as const).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+}
+
+/** The spot a person's search leans toward: the place they have now. */
+function leanFor(username?: string): { lat: number; lon: number } | undefined {
+  if (!username) return undefined;
+  const row = db().prepare("SELECT place FROM choices WHERE username = ? ORDER BY chosen_at DESC LIMIT 1").get(username.toLowerCase()) as { place: string } | undefined;
+  const place = row ? knownPlace(row.place) : null;
+  return typeof place?.latitude === "number" && typeof place.longitude === "number" ? { lat: place.latitude, lon: place.longitude } : undefined;
+}
+
 /**
  * Mawaqit and MasjidBox keep their own search to their apps, so Times finds
- * mosques from what's open: a mosque's link (its public page); the mosques
- * already added here, by name; any mosque by name from OpenStreetMap, with its
- * Mawaqit times when its page can be found, else times calculated where it
- * stands; and times calculated for where you are.
+ * mosques from what's open: a mosque's link (its public page); where you are
+ * or a town's name, its mosques from OpenStreetMap, nearest first; a Mawaqit
+ * or MasjidBox address on its own (its slug); a mosque's
+ * name, the ones already added here and OpenStreetMap's and MasjidBox's,
+ * leaning toward your town. Each comes with its Mawaqit or MasjidBox times
+ * when its page can be found, else times calculated where it stands.
  */
 export async function search(_config: PrayerConfig, query: SearchQuery): Promise<Place[]> {
   const text = query.q?.trim() ?? "";
@@ -96,39 +160,76 @@ export async function search(_config: PrayerConfig, query: SearchQuery): Promise
   const coords = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
   const lat = coords ? Number(coords[1]) : query.lat, lon = coords ? Number(coords[2]) : query.lon;
   const at = typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
-  if (!at && text.length >= 2) {
-    const words = fold(text).split(" ").filter(Boolean);
-    const known: PlaceRecord[] = [];
-    for (const row of db().prepare("SELECT data FROM places").all() as { data: string }[]) {
-      const place = JSON.parse(row.data) as PlaceRecord;
-      if (place.kind === "calculated") continue;
-      if (words.every((w) => fold(`${place.name} ${place.detail ?? ""}`).includes(w))) known.push(place);
-    }
-    known.sort((x, y) => x.name.localeCompare(y.name));
-    /* MasjidBox's own search runs beside OpenStreetMap's. */
-    const boxed = masjidboxFind(text);
-    let found: Awaited<ReturnType<typeof findMosques>> = [];
-    try { found = await findMosques(text, query.near); } catch (error) { if (!known.length && !(await boxed).length) throw error; }
-    /* A mosque already added here, found again in OpenStreetMap, is shown once: as added. */
-    const placed = known.filter((k) => typeof k.latitude === "number" && typeof k.longitude === "number");
-    found = found.filter((f) => !placed.some((k) => distance(f, { lat: k.latitude!, lon: k.longitude! }) < 0.4));
-    /* Each found mosque looks for its Mawaqit and MasjidBox pages at once (Mawaqit first when both), but the whole search waits at most a few seconds. */
-    const matched = await Promise.all(found.map((f) => {
-      const box = masjidboxMatch(f).catch(() => null);
-      return Promise.race([
-        mawaqitMatch(f, guessed, noteGuess).catch(() => null).then(async (m) => m ?? await box),
-        new Promise<null>((done) => setTimeout(() => done(null), 6000)),
-      ]);
-    }));
-    const results = [...known];
-    found.forEach((f, i) => { const place = matched[i] ?? calculatedAt(f); if (place) results.push(place); });
-    results.push(...await boxed);
-    const seen = new Set<string>();
-    return results.filter((p) => !seen.has(p.id) && seen.add(p.id)).slice(0, 20).map((place) => publicPlace(rememberPlace(place)));
+  const seen = new Set<string>(), named = new Set<string>();
+  /* Shown once each, by id and by name; with how far it is from `from`, when there is one. */
+  const shown = (places: PlaceRecord[], from?: { lat: number; lon: number }) => places.filter((p) => {
+    const name = `${fold(p.name)}|${p.kind}`;
+    if (seen.has(p.id) || (p.kind !== "calculated" && named.has(name))) return false;
+    seen.add(p.id); named.add(name);
+    return true;
+  }).slice(0, 30).map((p) => {
+    const away = from && typeof p.latitude === "number" && typeof p.longitude === "number" ? Math.round(distance(from, { lat: p.latitude, lon: p.longitude }) * 10) / 10 : undefined;
+    return { ...publicPlace(rememberPlace(p)), ...(away !== undefined ? { away } : {}) };
+  });
+
+  /* With nothing typed: the mosques around the place someone has now. */
+  const mineAt = !at && !text && query.nearMine ? leanFor(query.username) : undefined;
+  if (at || mineAt) {
+    const here = mineAt ?? { lat: lat!, lon: lon! };
+    const town = await townAt(here.lat, here.lon);
+    const found = await mosquesNear(here.lat, here.lon, town).catch(() => [] as Found[]);
+    const boxed = town ? masjidboxFind(town.name).catch(() => [] as PlaceRecord[]) : Promise.resolve([]);
+    const places = [...await offer(found), ...await boxed];
+    const zone = !mineAt && query.tz && validZone(query.tz) ? query.tz : null;
+    if (zone) places.push(calculatedPlace(here.lat, here.lon, zone, coords ? undefined : "Where you are"));
+    if (!places.length && !mineAt) throw new PrayerProblem(502, "Search didn't answer. Try again in a moment.");
+    return shown(byDistance(places, here), here);
   }
-  const results: PlaceRecord[] = [];
-  if (at && query.tz && validZone(query.tz)) results.push(calculatedPlace(lat!, lon!, query.tz, coords ? undefined : "Where you are"));
-  return results.map((place) => publicPlace(rememberPlace(place)));
+  if (text.length < 2) return [];
+
+  /* A Mawaqit or MasjidBox address on its own ("mosquee-al-bayane"): both are asked, and what answers comes first. */
+  const slug = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(text) ? text.toLowerCase() : null;
+  const bySlug = slug ? Promise.all([
+    guessed(slug) === false ? null : mawaqitFromLink(slug).then((p) => { noteGuess(slug, true); return p; }, (e: unknown) => { if (e instanceof PrayerProblem && e.status === 404) noteGuess(slug, false); return null; }),
+    masjidboxFromLink(slug).catch(() => null),
+  ]).then((hits) => hits.filter((p): p is PlaceRecord => Boolean(p))) : Promise.resolve([] as PlaceRecord[]);
+  const lean = query.near ?? leanFor(query.username);
+  const words = fold(text).split(" ").filter(Boolean);
+  const known: PlaceRecord[] = [];
+  for (const row of db().prepare("SELECT data FROM places").all() as { data: string }[]) {
+    const place = JSON.parse(row.data) as PlaceRecord;
+    if (place.kind === "calculated") continue;
+    if (words.every((w) => fold(`${place.name} ${place.detail ?? ""}`).includes(w))) known.push(place);
+  }
+  known.sort((x, y) => x.name.localeCompare(y.name));
+  /* A town's name lists its mosques; anything else is a mosque's name. MasjidBox's own search runs beside. */
+  const boxed = masjidboxFind(text);
+  const [typedTown, byName, slugged] = await Promise.all([
+    townNamed(text, lean),
+    findMosques(text, lean).catch((error: unknown) => error as Error),
+    bySlug,
+  ]);
+  /* An address that answered is what was meant. */
+  if (slugged.length) return shown([...slugged, ...known]);
+  /* A town far from yours, when mosques are called that too ("Al Falah"), is a mosque's name. */
+  const town = typedTown && !(lean && Array.isArray(byName) && byName.length && distance(lean, typedTown) > 500) ? typedTown : null;
+  const inTown = town ? await mosquesNear(town.lat, town.lon, town).catch(() => [] as Found[]) : [];
+  /* A town's mosques are what's wanted then, not places named after it. */
+  let found = town && inTown.length ? inTown : Array.isArray(byName) ? byName : [];
+  if (!Array.isArray(byName) && !found.length && !known.length && !slugged.length && !(await boxed).length) throw byName;
+  /* A mosque already added here, found again in OpenStreetMap, is shown once: as added. */
+  const placed = known.filter((k) => typeof k.latitude === "number" && typeof k.longitude === "number");
+  found = found.filter((f, i) => !placed.some((k) => distance(f, { lat: k.latitude!, lon: k.longitude! }) < 0.4) && found.findIndex((o) => distance(f, o) < 0.05) === i);
+  const offered = await offer(found);
+  if (town) {
+    const centre = { lat: town.lat, lon: town.lon };
+    const near = (p: PlaceRecord) => typeof p.latitude === "number" && typeof p.longitude === "number" && distance(centre, { lat: p.latitude, lon: p.longitude }) < 30;
+    const zone = (() => { try { return tzlookup(town.lat, town.lon); } catch { return null; } })();
+    const calculated = zone && validZone(zone) ? [{ ...calculatedPlace(town.lat, town.lon, zone, town.name, town.code), detail: [town.detail, calculatedPlace(town.lat, town.lon, zone, undefined, town.code).detail].filter(Boolean).join(" · ") }] : [];
+    return shown([...byDistance([...known.filter(near), ...offered, ...await boxed], centre), ...known.filter((k) => !near(k)), ...calculated], centre);
+  }
+  /* Nearest yours first, those with no position after. */
+  return shown(lean ? byDistance([...known, ...offered, ...await boxed], lean) : [...known, ...offered, ...await boxed], lean);
 }
 
 /* ---------- timetables ---------- */

@@ -13,7 +13,7 @@ export type DayTimes = {
   iqamaAfter?: [number | null, number | null, number | null, number | null, number | null] | null;
   jumua: string[];
 };
-export type Place = { id: string; kind: "mawaqit" | "masjidbox" | "calculated"; name: string; detail: string | null; url: string | null };
+export type Place = { id: string; kind: "mawaqit" | "masjidbox" | "calculated"; name: string; detail: string | null; url: string | null; away?: number };
 export type Timetable = { place: Place; timezone: string; days: DayTimes[]; fetchedAt: number };
 export type Mine = { place: Place | null; timetable: Timetable | null; recent: Place[]; problem?: string };
 

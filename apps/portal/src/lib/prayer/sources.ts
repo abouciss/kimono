@@ -200,7 +200,11 @@ export function linkOf(text: string): { kind: "mawaqit" | "masjidbox"; slug: str
  * otherwise it's offered with times calculated where it stands.
  */
 
-type Found = { name: string; own: string; city: string; country: string; code: string | null; lat: number; lon: number };
+export type Found = { name: string; own: string; city: string; country: string; code: string | null; lat: number; lon: number };
+
+/* Places of worship that aren't mosques, by the words in their names (OpenStreetMap's search can't ask for the religion). */
+const notMosque = /\b(church|chapel|cathedral|basilica|parish|temple|synagogue|gurdwara|kingdom hall|eglise|chapelle|cathedrale|paroisse|kirche|iglesia|chiesa|saint|st|ste|sainte|notre dame|baptist|lutheran|anglican|presbyterian|methodist|pentecostal|adventist|evangelical|evangelique|christ|jesus|sanctuaire|monastery|convent|abbey|shrine|mandir|buddhist|hindu|jewish|beth|congregation)\b/;
+const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 const slugOf = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -229,8 +233,85 @@ export async function findMosques(text: string, near?: { lat: number; lon: numbe
     const p = f.properties ?? {}, [lon, lat] = f.geometry?.coordinates ?? [];
     const text = (k: string) => typeof p[k] === "string" ? (p[k] as string).trim() : "";
     if (!text("name") || typeof lat !== "number" || typeof lon !== "number") return [];
+    if (notMosque.test(folded(`${text("name")} ${ownName.get(key(f)) ?? ""}`))) return [];
     return [{ name: text("name"), own: ownName.get(key(f))?.trim() || text("name"), city: text("city") || text("town") || text("village") || text("county"), country: text("country"), code: text("countrycode").toUpperCase() || null, lat, lon }];
   });
+}
+
+/* Overpass, OpenStreetMap's query service, on a few public servers: the first that answers. */
+const overpassServers = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+
+/** Mosques within `metres` of a point, nearest first, from Overpass (every server asked at once; the first answer wins). */
+export async function mosquesAround(lat: number, lon: number, metres: number): Promise<Found[]> {
+  type Element = { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
+  const query = `[out:json][timeout:25];nwr["amenity"="place_of_worship"]["religion"="muslim"](around:${Math.round(metres)},${lat.toFixed(5)},${lon.toFixed(5)});out center tags;`;
+  const ask = async (server: string) => {
+    const response = await fetch(server, { method: "POST", headers: { "User-Agent": "KimonoPrayer/1.0", "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(28_000) });
+    if (!response.ok) throw new Error(`overpass ${response.status}`);
+    const data = await response.json() as { elements?: Element[]; remark?: string };
+    if (!data.elements || (data.remark && /error|timed out/i.test(data.remark))) throw new Error("overpass gave up");
+    return data.elements;
+  };
+  let elements: Element[];
+  try { elements = await Promise.any(overpassServers.map(ask)); } catch { throw new PrayerProblem(502, "Search didn't answer. Try again in a moment."); }
+  const at = { lat, lon };
+  return elements.flatMap((e) => {
+    const t = e.tags ?? {}, y = e.lat ?? e.center?.lat, x = e.lon ?? e.center?.lon;
+    const own = (t.name ?? "").trim(), name = (t["name:en"] ?? own).trim();
+    if (!name || typeof y !== "number" || typeof x !== "number") return [];
+    return [{ name, own: own || name, city: (t["addr:city"] ?? t["addr:town"] ?? "").trim(), country: "", code: (t["addr:country"] ?? "").toUpperCase() || null, lat: y, lon: x }];
+  }).sort((a, b) => distance(at, a) - distance(at, b));
+}
+
+/** When Overpass is slow: mosques around a point by the words in their names, from Photon. */
+export async function mosquesNamedAround(lat: number, lon: number, km: number): Promise<Found[]> {
+  const d = km / 111, w = d / Math.max(.2, Math.cos(lat * Math.PI / 180));
+  const bbox = [lon - w, lat - d, lon + w, lat + d].map((n) => n.toFixed(4)).join(",");
+  const lists = await Promise.all(["mosque", "masjid", "mosquee", "islamic", "islamique", "musulman", "muslim"].map(async (q) => {
+    const params = new URLSearchParams({ q, limit: "20", osm_tag: "amenity:place_of_worship", bbox, lat: String(lat), lon: String(lon), lang: "en" });
+    const response = await fetch(`https://photon.komoot.io/api/?${params}`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    if (!response?.ok) return [];
+    return ((await response.json()) as { features?: { properties?: Record<string, string | number>; geometry?: { coordinates?: [number, number] } }[] }).features ?? [];
+  }));
+  const at = { lat, lon }, ids = new Set<string>();
+  return lists.flat().flatMap((f) => {
+    const p = f.properties ?? {}, [x, y] = f.geometry?.coordinates ?? [];
+    const id = `${p.osm_type}${p.osm_id}`, name = String(p.name ?? "").trim();
+    if (!name || ids.has(id) || typeof y !== "number" || typeof x !== "number" || notMosque.test(folded(name))) return [];
+    ids.add(id);
+    return [{ name, own: name, city: String(p.city ?? p.town ?? p.village ?? "").trim(), country: String(p.country ?? ""), code: String(p.countrycode ?? "").toUpperCase() || null, lat: y, lon: x }];
+  }).sort((a, b) => distance(at, a) - distance(at, b));
+}
+
+export type Town = { name: string; detail: string; code: string | null; lat: number; lon: number };
+
+const townOf = (p: Record<string, string | number>, coordinates?: [number, number]): Town | null => {
+  const [lon, lat] = coordinates ?? [];
+  const name = String(p.city ?? p.name ?? "").trim();
+  if (!name || typeof lat !== "number" || typeof lon !== "number") return null;
+  return { name, detail: [p.state, p.country].filter(Boolean).join(", "), code: String(p.countrycode ?? "").toUpperCase() || null, lat, lon };
+};
+
+/** The city or town typed, when what was typed starts with its name ("montreal", "montreal qc"). */
+export async function townNamed(text: string, near?: { lat: number; lon: number }): Promise<Town | null> {
+  const params = new URLSearchParams({ q: text, limit: "1", lang: "en", layer: "city" });
+  if (near) { params.set("lat", String(near.lat)); params.set("lon", String(near.lon)); }
+  const response = await fetch(`https://photon.komoot.io/api/?${params}`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+  if (!response?.ok) return null;
+  const f = ((await response.json()) as { features?: { properties?: Record<string, string | number>; geometry?: { coordinates?: [number, number] } }[] }).features?.[0];
+  const town = f ? townOf({ ...f.properties, city: f.properties?.name ?? "" }, f.geometry?.coordinates) : null;
+  if (!town) return null;
+  const typed = folded(text), named = folded(town.name);
+  return typed === named || typed.startsWith(`${named} `) ? town : null;
+}
+
+/** The city or town a point is in. */
+export async function townAt(lat: number, lon: number): Promise<Town | null> {
+  const response = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&lang=en&limit=1`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+  if (!response?.ok) return null;
+  const f = ((await response.json()) as { features?: { properties?: Record<string, string | number> }[] }).features?.[0];
+  const p = f?.properties ?? {};
+  return townOf({ ...p, city: p.city ?? p.town ?? p.village ?? "" }, [lon, lat]);
 }
 
 /** The mosque's Mawaqit page, when one of the addresses its name suggests is a mosque within 3 km of it. */
@@ -274,7 +355,10 @@ export async function masjidboxFind(text: string): Promise<PlaceRecord[]> {
     .map(boxPlace);
 }
 
-function words(text: string) { return new Set(slugOf(text).split("-").filter((w) => w.length >= 3 && !["masjid", "mosque", "the", "and", "islamic", "center", "centre"].includes(w))); }
+/* Words too common in mosques' names to tell two apart. */
+const common = new Set(["masjid", "masjed", "mosque", "mosquee", "mosquees", "jamia", "jame", "the", "and", "for", "des", "islamic", "islamique", "islam", "center", "centre", "culturel", "cultural", "culture", "community", "communaute", "communautaire", "musulman", "musulmane", "muslim", "muslims", "association", "society", "foundation", "fondation", "quebec", "canada"]);
+
+function words(text: string) { return new Set(slugOf(text).split("-").filter((w) => w.length >= 3 && !common.has(w))); }
 
 /** The mosque's MasjidBox page, when one there shares a word of its name and has its city in its address. */
 export async function masjidboxMatch(found: Found): Promise<PlaceRecord | null> {

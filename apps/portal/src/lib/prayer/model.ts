@@ -16,6 +16,8 @@ export type Place = {
   detail: string | null;
   /** The mosque's own page, to open. */
   url: string | null;
+  /** In search results near a spot (where you are, or a town), how far it is in km. */
+  away?: number;
 };
 
 /** One day. `times` is Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha. */
