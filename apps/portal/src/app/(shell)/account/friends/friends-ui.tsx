@@ -9,6 +9,7 @@ import { JointSwitch } from "@/components/joint-switch";
 import { LineIcon, type LineIconName } from "@/components/line-icon";
 import { AppearanceFlip } from "@/components/appearance";
 import { Portrait } from "@/components/portrait";
+import { FriendFace, NowLine, isLiveNow, onNowOf, type FriendNowActivity } from "@/components/friend-now";
 import { PeopleSearch } from "@/components/people-search";
 import { SilkscreenBadge } from "./silkscreen";
 import { underName, WidgetBoard, type LinkShow, type BooksExtras, type MusicExtras, type Widget } from "./widgets";
@@ -119,10 +120,16 @@ export function RecommendSheet({ item, onClose, onSent }: { item: Item; onClose:
 export function FriendsView() {
   const [list, setList] = useState<FriendsList | null>(null);
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [now, setNow] = useState<Map<string, FriendNowActivity>>(new Map());
   const [problem, setProblem] = useState<string | null>(null);
   const load = useCallback(() => {
     call<FriendsList>("/api/v1/friends").then(setList, (e) => setProblem(message(e)));
     call<Inbox>("/api/v1/recommendations").then(setInbox, () => {});
+    call<{ items: FriendNowActivity[] }>("/api/v1/friends/activity").then((r) => {
+      const on = new Map<string, FriendNowActivity>();
+      for (const a of r.items) if (isLiveNow(a) && !on.has(a.from.username)) on.set(a.from.username, a);
+      setNow(on);
+    }, () => {});
   }, []);
   useEffect(load, [load]);
   const change = (type: "ask" | "yes" | "no" | "remove", username: string) =>
@@ -157,7 +164,8 @@ export function FriendsView() {
     {!list ? <div className="seg"><div className="row fr-sk" /><div className="row fr-sk" /></div>
       : list.friends.length ? <div className="seg">{list.friends.map((f) =>
         <Crossing key={f.username} kind="kakejiku" className="row" href={`/account/people/${encodeURIComponent(f.username)}`}>
-          <Face person={f} /><span className="text"><b>{f.name}</b><small>{f.bio || `@${f.username}`}</small></span><span className="go" />
+          {now.has(f.username) ? <FriendFace person={f} size={37} now={onNowOf(now.get(f.username)!)} className="fr-now-face" /> : <Face person={f} />}
+          <span className="text"><b>{f.name}</b><small>{now.has(f.username) ? <NowLine title={now.get(f.username)!.title} /> : f.bio || `@${f.username}`}</small></span><span className="go" />
         </Crossing>)}</div>
         : <p className="fr-quiet fr-pad">No friends yet.</p>}
 

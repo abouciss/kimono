@@ -647,3 +647,6 @@ a.fr-tag { text-decoration: none; margin-top: 4px; }
 .fr-hero-friends a { display: block; line-height: 0; text-decoration: none !important; }
 .fr-hero-friends a:hover { position: relative; z-index: 1; transform: translateY(-4px) scale(1.12); }
 .fr-hero-friends-more { display: grid !important; place-items: center; min-width: 30px; height: 30px; padding: 0 7px; line-height: 1 !important; background: var(--k-container-high); color: var(--k-on-surface); font: 700 12px/1 var(--k-sans); }
+
+/* A friend on something now (components/friend-now): the face sits where the ink frame would, a little in from it. */
+.fr .fr-now-face { margin: 0 3.5px; }

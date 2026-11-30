@@ -2,6 +2,8 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.isLiveNow
+import app.kimono.ui.onNow
 import app.kimono.data.Book
 
 import androidx.compose.foundation.background
@@ -98,15 +100,15 @@ private fun FriendPerson.first() = (name.ifBlank { username }).substringBefore('
 
 /** Rows of people, as a grouped list: a portrait, a name, a line under it, and what you can do. */
 @Composable
-private fun PeopleGroup(people: List<FriendPerson>, detail: (FriendPerson) -> String?, onOpen: ((FriendPerson) -> Unit)? = null, trailing: (@Composable (FriendPerson) -> Unit)? = null) {
+private fun PeopleGroup(people: List<FriendPerson>, detail: (FriendPerson) -> String?, onOpen: ((FriendPerson) -> Unit)? = null, now: Map<String, app.kimono.data.FriendActivity> = emptyMap(), server: String? = null, trailing: (@Composable (FriendPerson) -> Unit)? = null) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         people.forEachIndexed { index, p ->
             SegmentedListItem(
                 onClick = { onOpen?.invoke(p) },
                 shapes = ListItemDefaults.segmentedShapes(index, people.size),
                 colors = segmentColors(),
-                leadingContent = { Portrait(p.picture, p.name, p.username, 44.dp) },
-                supportingContent = detail(p)?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                leadingContent = { app.kimono.ui.FriendFace(p.picture, p.name, p.username, now[p.username]?.onNow(server), 44.dp, MaterialTheme.colorScheme.surfaceContainer) },
+                supportingContent = now[p.username]?.let { a -> { app.kimono.ui.NowLine(a.title) } } ?: detail(p)?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                 trailingContent = trailing?.let { { it(p) } } ?: if (onOpen != null) ({ Icon(kimonoIcon("go"), null, modifier = Modifier.size(18.dp)) }) else null,
             ) { Text(p.name.ifBlank { p.username }, style = MaterialTheme.typography.bodyLarge) }
         }
@@ -176,8 +178,11 @@ fun FriendsScreen(friends: Friends, open: (String) -> Unit, back: () -> Unit) {
     var typed by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<FriendPerson>>(emptyList()) }
     var recommending by remember { mutableStateOf<ShareItem?>(null) }
+    /* Whoever's on something right now, by username: their face shows it (ui/FriendNow). */
+    var on by remember { mutableStateOf(friends.knownActivity().orEmpty().filter { it.isLiveNow() }.associateBy { it.from.username }) }
     suspend fun load() {
         try { list = friends.list(); received = friends.recommendations().received; problem = null } catch (p: KimonoProblem) { problem = p.message }
+        runCatching { friends.activity() }.getOrNull()?.let { all -> on = all.filter { it.isLiveNow() }.reversed().associateBy { it.from.username } }
     }
     LaunchedEffect(Unit) { load() }
     LaunchedEffect(typed) {
@@ -222,7 +227,7 @@ fun FriendsScreen(friends: Friends, open: (String) -> Unit, back: () -> Unit) {
                 GroupLabel("Your friends")
                 if (now != null) {
                     if (now.friends.isEmpty()) Text("No friends yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 28.dp))
-                    else PeopleGroup(now.friends, { it.bio.ifBlank { "@${it.username}" } }, onOpen = { open("people/${it.username}") })
+                    else PeopleGroup(now.friends, { it.bio.ifBlank { "@${it.username}" } }, onOpen = { open("people/${it.username}") }, now = on, server = friends.server)
                 }
                 GroupLabel("Add friends")
                 OutlinedTextField(

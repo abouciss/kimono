@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import app.kimono.watch.model.NowWatching
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
@@ -261,7 +263,7 @@ private fun FriendRow(f: Friend, go: Go, asking: JoinAsk?, first: Boolean, last:
     Column(Modifier.fillMaxWidth().clip(shape).background(Night.surface2)) {
         Row(Modifier.fillMaxWidth().clickableScaleClipped(shape, { go.friend(f.person) }).padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = if (now != null) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RingFace(f.person, 48.dp, now != null, Night.surface2)
+            RingFace(f.person, 48.dp, now, Night.surface2)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.shown, style = ui(16, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -350,12 +352,21 @@ internal fun hereText(friends: List<app.kimono.watch.model.FriendHere>): String 
 
 /** A round face; watching now: a ring in Kimono's red around it and a dot. */
 @Composable
-fun RingFace(person: Person, size: Dp, live: Boolean, behind: androidx.compose.ui.graphics.Color = Night.bg) {
+fun RingFace(person: Person, size: Dp, now: NowWatching?, behind: androidx.compose.ui.graphics.Color = Night.bg) {
+    /* Kimono's friend face (apps/compose shared ui/FriendNow.kt, the web's components/friend-now): watching, a moss ring and a small screen on its corner, the still and how far. */
     Box(Modifier.size(size)) {
-        Box(Modifier.fillMaxSize().border(if (live) 2.5.dp else 0.dp, if (live) Night.suo else androidx.compose.ui.graphics.Color.Transparent, CircleShape).padding(size * 0.06f)) {
+        Box(Modifier.fillMaxSize().border(if (now != null) 2.dp else 0.dp, if (now != null) Night.moss else androidx.compose.ui.graphics.Color.Transparent, CircleShape).padding(size * 0.06f)) {
             PersonFace(person, person.username, size * 0.88f)
         }
-        if (live) Box(Modifier.align(Alignment.BottomEnd).padding(size * 0.05f).size(size * 0.2f).clip(CircleShape).background(behind).padding(2.dp).clip(CircleShape).background(Night.suo))
+        if (now != null) Box(
+            Modifier.align(Alignment.BottomEnd).offset(x = size * .19f, y = size * .06f).size(size * .62f, size * .39f)
+                .clip(RoundedCornerShape(5.dp)).background(behind).padding(2.dp).clip(RoundedCornerShape(4.dp)).background(androidx.compose.ui.graphics.Color(0xFF0D0B0A)),
+        ) {
+            app.kimono.watch.ui.Img(now.title.backdrop ?: now.title.poster, Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomCenter).padding(start = 3.dp, end = 3.dp, bottom = 2.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(androidx.compose.ui.graphics.Color.White.copy(alpha = .3f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress.toFloat().coerceIn(0f, 1f)).background(androidx.compose.ui.graphics.Color.White))
+            }
+        }
     }
 }
 
@@ -401,7 +412,7 @@ fun FriendsRow(go: Go, onAll: () -> Unit, modifier: Modifier = Modifier, tile: D
             }
             items(friends, key = { it.username }) { f ->
                 Column(Modifier.width(tile + 8.dp).clip(RoundedCornerShape(12.dp)).clickableScaleClipped(RoundedCornerShape(12.dp), { picked = f.username }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    RingFace(f.person, tile, f.now != null)
+                    RingFace(f.person, tile, f.now)
                     Text(f.shown.substringBefore(' '), style = ui(13, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     Text(f.now?.title?.name ?: f.recent.firstOrNull()?.let { ago(it.at) } ?: "", style = ui(11, if (f.now != null) FontWeight.Bold else FontWeight.Normal, if (f.now != null) Night.blush else Night.fg3),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -421,7 +432,7 @@ fun FriendCardDialog(f: Friend, m: FriendsModel, go: Go, onDismiss: () -> Unit) 
     app.kimono.watch.ui.Dialog(onDismiss = onDismiss) {
         /* Their face and name open their list and ratings. */
         Row(Modifier.fillMaxWidth().clickableScaleClipped(RoundedCornerShape(10.dp), { onDismiss(); go.friend(f.person) }), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RingFace(f.person, 56.dp, now != null, Night.surface2)
+            RingFace(f.person, 56.dp, now, Night.surface2)
             Column(Modifier.weight(1f)) {
                 Text(f.shown, style = ui(18, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (now != null) "Watching now" else if (last != null) "Watched ${ago(last.at)}" else "Hasn't watched anything yet", style = ui(14, color = if (now != null) Night.fg else Night.fg3))
