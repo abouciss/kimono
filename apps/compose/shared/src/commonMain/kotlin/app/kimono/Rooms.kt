@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.kimono.data.AccountProfile
 import app.kimono.data.LauncherApp
+import app.kimono.screens.OutMark
+import app.kimono.screens.PhoneAppHere
+import app.kimono.screens.opensOutside
 import app.kimono.ui.AppAccentTheme
 import app.kimono.ui.InkBloom
 import app.kimono.ui.KimonoBranch
@@ -149,6 +153,7 @@ fun RoomBar(app: RoomApp, route: String?, launcherApp: LauncherApp?, me: Account
 fun RoomRail(
     app: RoomApp, route: String?, launcherApp: LauncherApp?, me: AccountProfile?, go: (String) -> Unit, startTask: () -> Unit, openApps: () -> Unit,
     apps: List<LauncherApp> = emptyList(), openApp: (LauncherApp) -> Unit = {},
+    here: (LauncherApp) -> PhoneAppHere? = { null },
 ) {
     val accent = if (app === music) app.accent else launcherApp?.accent ?: app.accent
     AppAccentTheme(accent) {
@@ -204,6 +209,8 @@ fun RoomRail(
                             InkBloom(a.id, a.accent, a.glyph, 32.dp)
                             /* An app without one of Kimono's glyphs wears its own icon in the heart, as on its tile. */
                             if (a.glyph == null && a.icon != null) AsyncImage(model = a.icon, contentDescription = null, modifier = Modifier.size(32.dp * .3f))
+                            /* It leaves Kimono: its website, or a phone app of its own. */
+                            if (opensOutside(a, here(a))) OutMark(14.dp, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-3).dp))
                         }
                     }
                     if (inside && app.rooms.isNotEmpty() && !folded) Column(
