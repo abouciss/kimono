@@ -43,7 +43,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
     admin={user.role === "owner" || user.role === "admin"}
     defaultPins={mine}
     used={used}
-    you={<InkPortraitFrame seed={user.username} weight={6}><Portrait name={displayName} username={user.username} picture={picture ?? user.image ?? null} size={26} /></InkPortraitFrame>}
+    you={<Portrait name={displayName} username={user.username} picture={picture ?? user.image ?? null} size={26} />}
   >{children}</ShellFrame>
   </>;
 }

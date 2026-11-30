@@ -171,13 +171,15 @@ data class PrivacyNow(val privacy: Privacy, val hidden: List<String> = emptyList
 @Serializable
 private data class Hidden(val hidden: List<String> = emptyList())
 
-/** One friend's latest, for Home (lib/friends activityOf): "watching", "watched", "reading", "read" or "recommended". Only what they let friends see. */
+/** One friend's latest, for Home (lib/friends activityOf): "watching", "watched", "reading", "read", "listening" or "recommended". Only what they let friends see. */
 @Serializable
 data class FriendActivity(
     val kind: String, val app: String, val itemId: String, val title: String, val subtitle: String? = null, val cover: String? = null,
     /** Its page on the Portal ("/watch?t=…"). */
     val href: String? = null, val at: Long = 0, val progress: Double? = null, val label: String? = null, val note: String? = null,
     val from: FriendPerson, val appName: String = "",
+    /** On right now (a player still reporting in), not just lately; [wide] is a still of it, for Watch. */
+    val live: Boolean = false, val wide: String? = null,
 )
 
 @Serializable

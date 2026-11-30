@@ -27,6 +27,10 @@ export type Activity = {
   /** Where they are ("S1:E3"). */
   label?: string | null;
   note?: string | null;
+  /** On right now (a player still reporting in), not just lately. */
+  live?: boolean;
+  /** A wide still of it (a show's backdrop), for a screen. */
+  wide?: string | null;
 };
 
 /** The profile row each kind comes from: kept back, it isn't shown. */

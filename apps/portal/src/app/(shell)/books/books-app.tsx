@@ -376,7 +376,7 @@ function Tabs({ at, children }: { at: number | null; children: ReactNode }) {
 
 /** A portrait, or their initial on a tone of their own when there's none. */
 function Face({ person, size = 30 }: { person: { name: string; username: string; picture: string | null }; size?: number }) {
-  return <Portrait name={person.name} username={person.username} picture={person.picture} size={size} tint title={person.name} className="kb-face" />;
+  return <Portrait name={person.name} username={person.username} picture={person.picture} size={size} title={person.name} className="kb-face" />;
 }
 
 /** Your friends who have this book, and what they made of it. */
@@ -487,7 +487,7 @@ function ShelfPage({ you, shelf, friends, onOpen, onDiscover }: { you: You; shel
     by("want").length ? `${by("want").length} to read` : null,
   ].filter(Boolean).join(" · ");
   const head = <header className="kb-you">
-    <InkPortraitFrame seed={you.username} weight={5} className="kb-you-portrait"><Portrait name={you.name} username={you.username} picture={you.picture} size={132} /></InkPortraitFrame>
+    <Portrait name={you.name} username={you.username} picture={you.picture} size={132} className="kb-you-portrait" />
     <div className="kb-you-text">
       <span className="kb-you-kind">Your books</span>
       <h1 className="kb-you-name">{you.name}</h1>

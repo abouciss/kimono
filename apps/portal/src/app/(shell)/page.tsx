@@ -12,6 +12,7 @@ import { categorize } from "@/lib/app-categories";
 import { myApps } from "@/lib/my-apps";
 import { AppBloom, InkBlot } from "@kimono/ui";
 import { Portrait } from "@/components/portrait";
+import { FriendNow, isLiveNow } from "@/components/friend-now";
 import { portalOrigin } from "@/lib/account";
 import { activityOf, friendsList, type ActivityView } from "@/lib/friends";
 import type { RailApp } from "@/components/rail";
@@ -94,26 +95,27 @@ function Line({ href, mark, title, detail }: { href: string; mark: ReactNode; ti
 
 type FriendsNow = Awaited<ReturnType<typeof friendsList>>;
 
-/** Your friends as portraits: whoever's watching now first, then whoever did something last, then by name; a + to find more. */
+/** Your friends: whoever's on something right now as what they're on (components/friend-now), then portraits, whoever did something last first; a + to find more. */
 function Friends({ people, recent }: { people: FriendsNow; recent: ActivityView[] }) {
-  const live = new Set(recent.filter((a) => a.kind === "watching").map((a) => a.from.username));
+  const now = new Map<string, ActivityView>();
+  for (const a of recent) if (isLiveNow(a) && !now.has(a.from.username)) now.set(a.from.username, a);
   const last = new Map<string, number>();
   for (const a of recent) last.set(a.from.username, Math.max(last.get(a.from.username) ?? 0, a.at));
-  const shown = [...people.friends].sort((a, b) => Number(live.has(b.username)) - Number(live.has(a.username)) || (last.get(b.username) ?? 0) - (last.get(a.username) ?? 0));
+  const shown = people.friends.filter((p) => !now.has(p.username)).sort((a, b) => (last.get(b.username) ?? 0) - (last.get(a.username) ?? 0));
   const asked = people.asked.length;
   return <section className="home-section home-friends">
     <h2 className="home-section-title"><Crossing kind="kakejiku" href="/account/friends">Friends</Crossing>{asked ? <span className="home-friends-asked">{asked} asked you</span> : null}</h2>
     <div className="home-people">
+      {[...now.values()].map((a) => <FriendNow key={a.from.username} activity={a} />)}
       {shown.map((p) => <Crossing key={p.username} kind="kakejiku" href={`/account/people/${encodeURIComponent(p.username)}`} className="home-person" aria-label={p.name || p.username}>
         <span className="home-person-face">
           <Portrait name={p.name} username={p.username} picture={p.picture} size={64} />
-          {live.has(p.username) ? <span className="home-dot is-live" /> : null}
         </span>
         <span className="home-person-name">{p.name?.split(" ")[0] || p.username}</span>
       </Crossing>)}
       <Crossing kind="kakejiku" href="/account/friends" className="home-person home-person-add" aria-label="Add friends">
         <span className="home-person-face"><InkBlot seed="add-friend" tint="#a84d63"><span className="home-plus">+</span></InkBlot></span>
-        <span className="home-person-name">{shown.length ? "Add" : "Add friends"}</span>
+        <span className="home-person-name">{people.friends.length ? "Add" : "Add friends"}</span>
       </Crossing>
     </div>
   </section>;
@@ -122,14 +124,14 @@ function Friends({ people, recent }: { people: FriendsNow; recent: ActivityView[
 /** A friend's latest: their portrait opens their profile, the rest the title. */
 function FriendLine({ activity: a }: { activity: ActivityView }) {
   const who = a.from.name.split(" ")[0] || a.from.username;
-  const what = { watching: "is watching", watched: "watched", reading: "is reading", read: "finished", listening: "listened to", recommended: "recommends" }[a.kind];
+  const what = { watching: "is watching", watched: "watched", reading: "is reading", read: "finished", listening: a.live ? "is listening to" : "listened to", recommended: "recommends" }[a.kind];
   const detail = [`${who} ${what}`, a.kind === "watching" ? a.label : a.kind === "reading" && a.progress ? `${Math.round(a.progress * 100)}%` : ago(a.at)].filter(Boolean).join(" · ");
   return <div className="home-line home-friend">
     <Crossing kind="kakejiku" href={`/account/people/${encodeURIComponent(a.from.username)}`} className="home-line-mark" aria-label={a.from.name}>
       <Portrait name={a.from.name} username={a.from.username} picture={a.from.picture} size={36} />
     </Crossing>
     <Crossing kind="kakejiku" href={a.href ?? `/account/people/${encodeURIComponent(a.from.username)}`} className="home-line-text">
-      <b>{a.title}</b><small>{a.kind === "watching" ? <span className="home-dot is-live" /> : null}{detail}</small>
+      <b>{a.title}</b><small>{a.live ? <span className="home-dot is-live" /> : null}{detail}</small>
     </Crossing>
   </div>;
 }

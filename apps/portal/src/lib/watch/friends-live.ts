@@ -339,7 +339,8 @@ export async function watchActivity(viewer: string, origin: string) {
   const page = await friendsPage(viewer, origin);
   const item = (username: string, kind: "watching" | "watched", s: Spot) => ({
     kind, app: "watch", from: username, itemId: s.title.id, title: s.title.name, subtitle: s.title.year ? String(s.title.year) : null,
-    cover: s.title.poster, href: `/watch?t=${encodeURIComponent(s.title.id)}`, at: s.at, progress: s.progress, label: s.label,
+    cover: s.title.poster, wide: s.title.backdrop, href: `/watch?t=${encodeURIComponent(s.title.id)}`, at: s.at, progress: s.progress, label: s.label,
+    live: kind === "watching",
   });
   const items = page.friends.flatMap((f) => [
     ...(f.now ? [item(f.username, "watching", f.now)] : []),

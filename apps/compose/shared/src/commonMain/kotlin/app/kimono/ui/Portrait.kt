@@ -2,6 +2,14 @@
 package app.kimono.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -26,9 +34,11 @@ fun initialOf(name: String?, username: String?): String =
         .let { if (it.length > 1 && it[0].isHighSurrogate()) it.take(2) else it.take(1) }.uppercase()
 
 /**
- * A person's picture, or their initial in Mincho. Large portraits sit in an
- * ink frame, a washed disc in an open brush ring; small ones (the tab,
- * lists) stay plainly round.
+ * 肖 A person, the same in every app: their picture, or their initial in
+ * Mincho. Large portraits sit in an ink frame, a washed disc in an open brush
+ * ring; small ones (the tab, lists) stay plainly round. Just the face: what
+ * a friend is on shows only in friends lists (ui/FriendNow FriendFace). The
+ * web draws the same (apps/portal components/portrait.tsx).
  */
 @Composable
 fun Portrait(picture: String?, name: String?, username: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape? = null) {
@@ -54,3 +64,4 @@ fun Portrait(picture: String?, name: String?, username: String?, size: Dp, modif
         if (shape == null) InkOutline(username ?: name ?: "face", Modifier.matchParentSize())
     }
 }
+

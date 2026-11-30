@@ -334,13 +334,9 @@ function SpaceLink({ space, here, people, onOpen }: { space: Space; here: boolea
   </button>;
 }
 
-/** Drive's people wear the house portrait: the shared face in its ink ring, as in the rail and on You. */
+/** Drive's people wear the house portrait (components/portrait), as every app does. */
 function Portrait({ person, username, size = 28 }: { person?: Person; username: string; size?: number }) {
-  return <span className="pfp-ink" style={{ "--s": `${size}px` } as React.CSSProperties}>
-    <InkPortraitFrame seed={username} weight={size < 30 ? 6 : 4}>
-      <Face name={person?.name} username={username} picture={person?.picture} size={Math.round(size * .82)} />
-    </InkPortraitFrame>
-  </span>;
+  return <Face name={person?.name} username={username} picture={person?.picture} size={size} />;
 }
 
 /* ── a space ── */
