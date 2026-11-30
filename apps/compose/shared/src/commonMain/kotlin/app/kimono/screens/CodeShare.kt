@@ -188,7 +188,7 @@ internal fun ChatShareSheet(code: Code, platform: Platform, w: CodeWorkspace, on
             }
             if (s.people.any { it.access == "edit" } || s.link?.access == "edit") Text("Someone who can write uses your files and apps.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             /* With the link off, the address still opens it for the people invited. */
-            val url = s.link?.token?.takeIf { it.isNotEmpty() }?.let { code.chatLink(it) } ?: "${code.server}/code#w=${w.id}"
+            val url = s.link?.token?.takeIf { it.isNotEmpty() }?.let { code.chatLink(it) } ?: "${code.server}/code/${w.id}"
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Seal(if (copied) "Copied" else "Copy link", compact = true, tone = SealTone.Quiet, onClick = { copy(url) })
                 Seal("Share", compact = true, onClick = { platform.share(url) })

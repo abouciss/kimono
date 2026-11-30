@@ -272,7 +272,7 @@ export async function watchSections(viewer: string, username: string, origin: st
   const u = username.toLowerCase();
   const db = watchDb();
   const hidden = hiddenOf(db, u);
-  const item = (t: Title) => ({ app: "watch", itemId: t.id, title: t.name, subtitle: t.year ? String(t.year) : null, cover: cardOf(t, origin).poster, href: `/watch?t=${encodeURIComponent(t.id)}` });
+  const item = (t: Title) => ({ app: "watch", itemId: t.id, title: t.name, subtitle: t.year ? String(t.year) : null, cover: cardOf(t, origin).poster, href: `/watch/title/${encodeURIComponent(t.id)}` });
   /* `at`: when each was rated or listed. */
   type Spot = { part: number; episode?: number; of?: number; screen?: "phone" | "computer" | "tv"; live?: boolean };
   type Extra = { at?: number | null; rating?: Rating | null; progress?: number | null; subtitle?: string | null; spot?: Spot | null };
@@ -339,7 +339,7 @@ export async function watchActivity(viewer: string, origin: string) {
   const page = await friendsPage(viewer, origin);
   const item = (username: string, kind: "watching" | "watched", s: Spot) => ({
     kind, app: "watch", from: username, itemId: s.title.id, title: s.title.name, subtitle: s.title.year ? String(s.title.year) : null,
-    cover: s.title.poster, wide: s.title.backdrop, href: `/watch?t=${encodeURIComponent(s.title.id)}`, at: s.at, progress: s.progress, label: s.label,
+    cover: s.title.poster, wide: s.title.backdrop, href: `/watch/title/${encodeURIComponent(s.title.id)}`, at: s.at, progress: s.progress, label: s.label,
     live: kind === "watching",
   });
   const items = page.friends.flatMap((f) => [

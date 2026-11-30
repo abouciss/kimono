@@ -5,7 +5,7 @@ import { SkeletonRows } from "@/components/skeleton";
 import { rise, riseWhenReady, slide } from "@/components/motion";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCrossTo } from "@/components/crossing";
 import { useFileDrop } from "@/components/file-drop";
 import { InkCrest } from "@/components/ink-crest";
@@ -17,6 +17,7 @@ import {
   type Crests, type Download, type DriveNode, type Folder, type LinkAccess, type Person, type Role, type ShareInfo, type SharedSpace, type Space, type SpaceDetail,
 } from "./api";
 import { Icon, type IconName } from "./icons";
+import { driveHref, legacyPlace, placeOf, segment, type DrivePlace } from "./place";
 import { FilePreview, TypeMark } from "@/components/file-preview/file-preview";
 
 /* Markdown's reader loads only when a Markdown file is opened. */
@@ -24,10 +25,10 @@ import { FilePreview, TypeMark } from "@/components/file-preview/file-preview";
 /*
  * 帳 Kimono Drive on the web, layout A (Ledger). One page: the sidebar of
  * spaces, the sheet for where you are, and the tray of uploads, which keeps
- * going as you move between folders. Where you are lives in the address
- * (?space=…&folder=…), so it can be shared and survives a reload.
+ * going as you move between folders. Where you are is the address's path
+ * (/drive/<space>/<folder>, see ./place.ts), so it can be shared and survives a reload.
  *
- * The same sheet opens a space for someone holding its link (/s/<token>):
+ * The same sheet opens a space for someone holding its link (/s/<token>[/<folder>]):
  * no sidebar, no people, and only what the link allows.
  */
 
@@ -47,12 +48,19 @@ const SHARED = "shared-with-you";
 const sharedRoom: Space = { id: SHARED, name: "Shared with you", crest: "", color: "", rootId: SHARED, role: "viewer", members: 0, createdBy: "" };
 const sharedTop: DriveNode = { id: SHARED, spaceId: SHARED, parentId: null, kind: "folder", name: sharedRoom.name, size: 0, mime: null, createdBy: "", updatedAt: 0, trashedAt: null, link: null, role: "viewer" };
 
-/** Where you are is this page's own state, kept in the address: the next entry in history, no crossing. */
-function goTo(base: string, to: Record<string, string | null>) {
-  const next = new URLSearchParams();
-  for (const [key, value] of Object.entries(to)) if (value) next.set(key, value);
-  window.history.pushState(null, "", `${base}${next.size ? `?${next}` : ""}`);
+/**
+ * Where you are is this page's own state, kept in the address: the next entry
+ * in history, no crossing and no trip to the server (Next syncs pushState into
+ * usePathname). An older query-style address is swapped for its path in place.
+ */
+function goTo(href: string, replace = false) {
+  if (replace) window.history.replaceState(null, "", href);
+  else window.history.pushState(null, "", href);
 }
+
+/** A link's address for the guest sheet: /s/<token>[/<folder>][?file=<id>]. */
+const guestHref = (token: string, folder: string | null, file: string | null) =>
+  `/s/${encodeURIComponent(token)}${folder ? `/${encodeURIComponent(folder)}` : ""}${file ? `?file=${encodeURIComponent(file)}` : ""}`;
 
 /* ── uploads, which outlive the folder they started in ── */
 
@@ -176,10 +184,12 @@ const guestName = {
 /* ── Drive, signed in ── */
 
 export function DriveApp({ me }: { me: Me }) {
+  const pathname = usePathname();
   const params = useSearchParams();
-  const view = params.get("view");
-  const spaceParam = params.get("space");
-  const folderParam = params.get("folder");
+  const legacy = legacyPlace((key) => params.get(key));
+  const { view, space: spaceParam, folder: folderParam } = legacy ?? placeOf(pathname);
+  const legacyHref = legacy ? driveHref(legacy, params.get("file")) : null;
+  useEffect(() => { if (legacyHref) goTo(legacyHref, true); }, [legacyHref]);
   // Drive moves by its own address, not by page: each new space or view slides its sheet in.
   const where = `${view ?? ""}|${spaceParam ?? ""}`;
   const body = useRef<HTMLDivElement>(null);
@@ -211,7 +221,7 @@ export function DriveApp({ me }: { me: Me }) {
     return () => { live = false; };
   }, []);
 
-  const go = useCallback((to: Record<string, string | null>) => goTo("/drive", to), []);
+  const go = useCallback(({ file, ...place }: Partial<DrivePlace> & { file?: string | null }) => goTo(driveHref(place, file)), []);
   const current = spaces?.find((s) => s.id === spaceParam) ?? (view ? null : spaces?.[0] ?? null);
   /* Trash, Recent and a space's settings name the tab here; a space or Shared with you names it in SpaceView. */
   useTabTitle(view === "trash" ? "Trash" : view === "recent" ? "Recent" : view === "settings" && current ? `${current.name} settings` : null, "Kimono Drive");
@@ -284,7 +294,12 @@ export function DriveApp({ me }: { me: Me }) {
 /* ── Drive, through a space's link ── */
 
 export function GuestDrive({ token, space, mark }: { token: string; space: SharedSpace; mark: string }) {
+  const pathname = usePathname();
   const params = useSearchParams();
+  /* /s/<token>/<folder>; an older ?folder= is read, then swapped for the path. */
+  const legacyFolder = params.get("folder");
+  const folder = legacyFolder || segment(pathname.split("/")[3] ?? "") || null;
+  useEffect(() => { if (legacyFolder) goTo(guestHref(token, legacyFolder, params.get("file")), true); }, [legacyFolder, token, params]);
   const [toast, setToast] = useToast();
   const uploads = useUploads();
   const asSpace = useMemo((): Space => ({
@@ -297,11 +312,11 @@ export function GuestDrive({ token, space, mark }: { token: string; space: Share
       <SpaceView
         space={asSpace}
         guest={guest}
-        folderId={params.get("folder") || space.rootId}
+        folderId={folder || space.rootId}
         openFile={params.get("file")}
         people={{}}
         landed={uploads.landed}
-        onGo={(folder, file) => goTo(`/s/${token}`, { folder: folder === space.rootId ? null : folder, file: file ?? null })}
+        onGo={(to, file) => goTo(guestHref(token, to === space.rootId ? null : to, file ?? null))}
         onUpload={(files, folderId) => uploads.start(files, folderId, space.name, { link: token, name: guestName.get().trim() || undefined })}
         onToast={setToast}
       />
@@ -807,8 +822,8 @@ const NOTES_TINT = "#b56d78";
 /** Where a notebook or chat opens, in its own app; null for anything Drive opens itself. */
 function appHref(node: DriveNode): string | null {
   if (node.kind !== "folder") return null;
-  if (node.purpose === "notebook") return `/notes?notebook=${encodeURIComponent(node.id)}`;
-  if (node.purpose === "chat" && node.ref) return `/code#w=${encodeURIComponent(node.ref)}`;
+  if (node.purpose === "notebook") return `/notes/${encodeURIComponent(node.id)}`;
+  if (node.purpose === "chat" && node.ref) return `/code/${encodeURIComponent(node.ref)}`;
   return null;
 }
 

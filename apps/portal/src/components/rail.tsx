@@ -33,8 +33,9 @@ export type RailRoom = { href: string; label: string; here?: boolean; icon?: Lin
 /**
  * Which room you're in, read from the live address: apps like Drive move by
  * their own history entries, so what the server said on arrival goes stale.
- * The room whose path and query both match wins; a room with no query is the
- * fallback for its path.
+ * A room holds its path and everything under it (/drive/shared holds
+ * /drive/shared/<folder>); the deepest path wins, then the room whose query
+ * matches most, so a room with no query is the fallback for its path.
  */
 function useHereRoom(rooms: RailRoom[] | undefined) {
   const pathname = usePathname();
@@ -43,10 +44,12 @@ function useHereRoom(rooms: RailRoom[] | undefined) {
   let best: { href: string; score: number } | null = null;
   for (const room of rooms) {
     const url = new URL(room.href, "http://x");
-    if (url.pathname !== pathname) continue;
+    if (url.pathname !== pathname && !pathname.startsWith(`${url.pathname.replace(/\/$/, "")}/`)) continue;
     const wanted = [...url.searchParams];
     if (!wanted.every(([key, value]) => search.get(key) === value)) continue;
-    if (!best || wanted.length > best.score) best = { href: room.href, score: wanted.length };
+    /* Path depth outweighs any number of matching query keys. */
+    const score = url.pathname.length * 100 + wanted.length;
+    if (!best || score > best.score) best = { href: room.href, score };
   }
   return best?.href ?? rooms.find((room) => room.here)?.href ?? null;
 }

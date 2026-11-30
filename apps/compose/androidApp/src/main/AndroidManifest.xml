@@ -59,8 +59,11 @@
                 <data android:scheme="https" />
                 <data android:host="www.kimonolabs.dev" />
                 <data android:path="/code" />
+                <data android:pathPrefix="/code/" />
                 <data android:path="/notes" />
+                <data android:pathPrefix="/notes/" />
                 <data android:path="/drive" />
+                <data android:pathPrefix="/drive/" />
                 <data android:path="/books" />
                 <data android:path="/music" />
                 <data android:pathPrefix="/music/" />

@@ -18,7 +18,7 @@ fun routeOfLink(link: String): String? {
     if (url.protocol.name != "https" && url.protocol.name != "http") return null
     val path = url.encodedPath.trimEnd('/')
     val query = url.parameters
-    /* Kimono AI keeps where you are in the hash: /code#w=<chat>. */
+    /* Kimono AI's place is its path (/code/<chat>, /code/connections); older links kept it in the hash (/code#w=<chat>). */
     val hash = parseQueryString(url.fragment)
     fun id(value: String?) = value?.takeIf { it.isNotBlank() && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
     return when {
@@ -26,17 +26,53 @@ fun routeOfLink(link: String): String? {
         path.startsWith("/ai/a/") -> id(path.removePrefix("/ai/a/"))?.let { "ai/a/$it" }
         path == "/code" -> when {
             id(hash["w"]) != null -> "code/${hash["w"]}"
-            hash["connections"] != null -> id(hash["connections"])?.let { "ai/connections/$it" } ?: "ai/connections"
+            hash["connections"] != null -> id(hash["app"])?.let { "ai/connections/$it" } ?: "ai/connections"
             hash["memory"] != null -> "ai/memory"
             hash["archived"] != null -> "ai/archived"
+            hash["new"] != null -> id(hash["in"])?.let { "ai/new/$it" } ?: "ai/new"
             else -> "code"
         }
+        path.startsWith("/code/") -> {
+            val parts = path.removePrefix("/code/").split('/')
+            val first = parts.getOrNull(0)
+            when (first) {
+                "new" -> id(query["in"])?.let { "ai/new/$it" } ?: "ai/new"
+                "connections" -> id(parts.getOrNull(1))?.let { "ai/connections/$it" } ?: "ai/connections"
+                "memory" -> "ai/memory"
+                "archived" -> "ai/archived"
+                else -> id(first)?.let { chat -> if (parts.getOrNull(1) == "app") "code/$chat/app" else "code/$chat" } ?: "code"
+            }
+        }
+        /* Notes: /notes/<notebook>, /notes/<notebook or all>/<note>; an old /notes?n=<note> too. */
         path == "/notes" -> id(query["n"])?.takeIf { it != "new" }?.let { "note/$it" } ?: "notes"
+        path.startsWith("/notes/") -> {
+            val parts = path.removePrefix("/notes/").split('/')
+            val place = id(parts.getOrNull(0))?.takeIf { it != "all" }
+            val note = id(parts.getOrNull(1))?.takeIf { it != "new" }
+            when {
+                note != null -> "note/$note"
+                place != null -> "notes/$place"
+                else -> "notes"
+            }
+        }
+        /* Drive's place is its path (/drive/shared, /drive/<space>/<folder>); older links kept it in the query. */
         path == "/drive" -> when {
             query["view"] == "shared" -> "drive/shared"
             id(query["folder"]) != null -> "folder/${query["folder"]}"
             id(query["space"]) != null -> "space/${query["space"]}"
             else -> "drive"
+        }
+        path.startsWith("/drive/") -> {
+            val parts = path.removePrefix("/drive/").split('/')
+            val first = parts.getOrNull(0)
+            val second = id(parts.getOrNull(1))
+            when {
+                first == "shared" -> "drive/shared"
+                first == "recent" || first == "trash" -> "drive"
+                id(first) == null -> "drive"
+                second != null && second != "settings" -> "folder/$second"
+                else -> "space/$first"
+            }
         }
         /* A book's page opens as its sheet over Books. */
         path == "/books" -> {

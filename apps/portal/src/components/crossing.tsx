@@ -226,7 +226,7 @@ export function useCrossTo() {
   }, [cross, navigate, router]);
 }
 
-/** Whether two addresses belong to the same app: the same first segment (/drive, /drive?view=recent; /account/x, /account). Home is its own. */
+/** Whether two addresses belong to the same app: the same first segment (/drive, /drive/recent; /account/x, /account). Home is its own. */
 const appOf = (pathname: string) => pathname.split("/")[1] ?? "";
 const sameApp = (from: string, to: string) => appOf(from) !== "" && appOf(from) === appOf(to);
 
