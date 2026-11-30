@@ -412,10 +412,10 @@ private fun FriendsRow(friends: List<app.kimono.data.FriendPerson>, activity: Li
     val busy = now.map { it.from.username }.toSet()
     val last = activity.groupBy { it.from.username }.mapValues { (_, all) -> all.maxOf { it.at } }
     val shown = friends.filter { it.username !in busy }.sortedByDescending { last[it.username] ?: 0L }
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         items(now.size, key = { "now:" + now[it].from.username }) { i ->
             val a = now[i]
-            FriendNow(a, server, onPerson = { onPerson(a.from.username) }, onOpen = { a.href?.let(onOpen) ?: onPerson(a.from.username) }, modifier = Modifier.padding(end = 6.dp))
+            FriendNow(a, server, onOpen = { a.href?.let(onOpen) ?: onPerson(a.from.username) })
         }
         items(shown.size, key = { shown[it].username }) { i ->
             val p = shown[i]
