@@ -330,7 +330,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
         Row(Modifier.fillMaxSize()) {
         /* The rail stops above the song's bar, as the screens beside it do, so You at its foot stays in sight. */
         if (rail && roomApp != null) Box(if (musicBar) Modifier.padding(bottom = padding.calculateBottomPadding()).consumeWindowInsets(PaddingValues(bottom = padding.calculateBottomPadding())) else Modifier) {
-            RoomRail(roomApp, route, launcherApp = launcherOfRoom, me = me, go = ::roomGo, startTask = ::roomTask, openApps = { appsOpen = true }, apps = railApps, openApp = ::openApp)
+            RoomRail(roomApp, route, launcherApp = launcherOfRoom, me = me, go = ::roomGo, startTask = ::roomTask, openApps = { appsOpen = true }, apps = railApps, openApp = ::openApp, here = ::here)
         }
         NavHost(
             nav, startDestination = "home",

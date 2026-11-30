@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -205,6 +206,30 @@ private fun HomeTile(onClick: () -> Unit) {
     }
 }
 
+/** The apps Kimono opens on screens of its own (App.kt openApp); every other one leaves Kimono. */
+val opensInside = setOf("kimono-drive", app.kimono.data.Code.APP_ID, "kimono-vpn", app.kimono.data.Notes.APP_ID, app.kimono.data.Books.APP_ID, app.kimono.data.Music.APP_ID, app.kimono.prayer.Prayers.APP_ID)
+
+/**
+ * Whether tapping [app] leaves Kimono: its website or another phone app. A
+ * phone app that isn't here yet, or has an update waiting, opens its page in
+ * Kimono instead, so it doesn't count.
+ */
+fun opensOutside(app: LauncherApp, here: PhoneAppHere?): Boolean = when {
+    app.id in opensInside -> false
+    app.phoneApp != null -> here?.installed == true && here.update == null
+    else -> true
+}
+
+/** The small arrow on an app that opens outside Kimono, at its bloom's corner. */
+@Composable
+internal fun OutMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(size * .2f),
+        contentAlignment = Alignment.Center,
+    ) { Icon(kimonoIcon("out"), "Opens outside Kimono", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) }
+}
+
 /** One app: its bloom, its name, one line; and whether it's on this phone, needs updating, or opens in the browser. */
 @Composable
 internal fun AppTile(app: LauncherApp, here: PhoneAppHere, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -223,7 +248,7 @@ internal fun AppTile(app: LauncherApp, here: PhoneAppHere, modifier: Modifier = 
                 here.update != null -> Text("Update", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 here.installed == false -> Text("Not installed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 here.installed == true -> Text("Installed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                !app.own && app.phoneApp == null -> Icon(kimonoIcon("out"), "Opens in the browser", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                opensOutside(app, here) -> Icon(kimonoIcon("out"), if (app.phoneApp != null) "Opens its own app" else "Opens in the browser", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             }
         }
         Column {
@@ -276,7 +301,7 @@ fun AppsDialog(drive: Drive, here: (LauncherApp) -> PhoneAppHere, onDismiss: () 
                 val all = apps
                 val suite = all?.let { suiteOf(it) }.orEmpty()
                 val others = all.orEmpty().filter { it.id !in suiteIds }
-                @Composable fun tile(a: LauncherApp) = if (narrow) AppIconTile(a) { open(a) } else AppTile(a, here(a)) { open(a) }
+                @Composable fun tile(a: LauncherApp) = if (narrow) AppIconTile(a, opensOutside(a, here(a))) { open(a) } else AppTile(a, here(a)) { open(a) }
                 /* Three across, whatever the card's width: tidier than as many as fit; the rest scroll. */
                 LazyVerticalGrid(
                     androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
@@ -308,7 +333,7 @@ fun AppsDialog(drive: Drive, here: (LauncherApp) -> PhoneAppHere, onDismiss: () 
 
 /** An app in a narrow apps card: its bloom, and its name under it. */
 @Composable
-private fun AppIconTile(app: LauncherApp, onClick: () -> Unit) {
+private fun AppIconTile(app: LauncherApp, outside: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).clickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -316,6 +341,7 @@ private fun AppIconTile(app: LauncherApp, onClick: () -> Unit) {
         Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             InkBloom(app.id, app.accent, app.glyph, 52.dp)
             if (app.glyph == null && app.icon != null) AsyncImage(model = app.icon, contentDescription = null, modifier = Modifier.size(52.dp * .3f))
+            if (outside) OutMark(18.dp, Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp))
         }
         Text(app.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
