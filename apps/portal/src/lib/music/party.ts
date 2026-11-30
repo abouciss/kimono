@@ -192,13 +192,14 @@ export function command(p: Party, cmd: Command, seenSeq: number, now: number): O
   }
 }
 
-/** Songs added: after what's playing ("next") or at the end. */
-export function addSongs(p: Party, tracks: Track[], where: "next" | "end", now: number): Party {
+/** Songs added: after what's playing ("next"), at the end, or played at once ("now", the rest of the queue kept after them). */
+export function addSongs(p: Party, tracks: Track[], where: "now" | "next" | "end", now: number): Party {
   const room = party.queueAtMost - p.tracks.length;
   const add = tracks.slice(0, Math.max(0, room));
   if (!add.length) return p;
-  const queue = where === "next" ? [...p.tracks.slice(0, p.index + 1), ...add, ...p.tracks.slice(p.index + 1)] : [...p.tracks, ...add];
+  const queue = where === "end" ? [...p.tracks, ...add] : [...p.tracks.slice(0, p.index + 1), ...add, ...p.tracks.slice(p.index + 1)];
   const grown = bump({ ...p, tracks: queue });
+  if (where === "now") return startSong(grown, Math.min(p.index + 1, queue.length - 1), now);
   /* A party that had run out picks up with what was added. */
   const song = nowPlaying(p);
   const over = !p.playing && !p.waiting && song && p.position >= song.duration - 0.5 && p.index + 1 < queue.length;

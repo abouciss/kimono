@@ -1,5 +1,5 @@
 import { apiError, apiJson, apiUser, crossSite, readJson, unauthorized } from "@/lib/api-v1";
-import { addToPlaylist, deletePlaylist, dropFromPlaylist, invitePlaylist, joinPlaylist, leavePlaylist, music, renamePlaylist, setPlaylistPublic, setPlaylistTracks } from "@/lib/music";
+import { addToPlaylist, deletePlaylist, dropFromPlaylist, invitePlaylist, isPlaylistCan, joinPlaylist, leavePlaylist, music, renamePlaylist, setPlaylistAccess, setPlaylistPublic, setPlaylistTracks } from "@/lib/music";
 import { MusicProblem } from "@/lib/music/model";
 import { playlistFor } from "@/lib/music/social";
 
@@ -17,7 +17,8 @@ export async function GET(_request: Request, { params }: Params) {
 
 /**
  * `{ name }` renames; `{ keys }` sets its songs in order; `{ add }` puts songs at the end (ones already in it stay where they are).
- * Yours: `{ public }` shows it to friends or keeps it private; `{ invite: username }` asks a friend in; `{ drop: username }` takes them off.
+ * Yours: `{ public }` shows it to friends or keeps it private; `{ invite: username, can? }` asks a friend in, to edit (the default) or `can: "view"` only to play it;
+ * `{ access: username, can }` changes what someone on it may do; `{ drop: username }` takes them off.
  * Asked in: `{ join: true }` says yes; `{ leave: true }` says no thanks, or leaves.
  */
 export async function PATCH(request: Request, { params }: Params) {
@@ -28,7 +29,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const { id } = await params;
   const read = await readJson(request);
   if ("response" in read) return read.response;
-  const body = (read.body ?? {}) as { name?: unknown; keys?: unknown; add?: unknown; public?: unknown; invite?: unknown; drop?: unknown; join?: unknown; leave?: unknown };
+  const body = (read.body ?? {}) as { name?: unknown; keys?: unknown; add?: unknown; public?: unknown; invite?: unknown; drop?: unknown; join?: unknown; leave?: unknown; access?: unknown; can?: unknown };
   const strings = (v: unknown) => Array.isArray(v) && v.every((k) => typeof k === "string") ? v as string[] : null;
   /* Every change answers the playlist as this person sees it, with its owner and who's in. */
   const fresh = async () => apiJson({ playlist: await playlistFor(user.username, id) });
@@ -37,7 +38,11 @@ export async function PATCH(request: Request, { params }: Params) {
     if (typeof body.invite === "string") {
       const { linkBetween } = await import("@/lib/friends");
       if (linkBetween(user.username, body.invite) !== "friends") throw new MusicProblem("You can share playlists with friends.", 403);
-      { invitePlaylist(user.username, id, body.invite); return fresh(); }
+      { invitePlaylist(user.username, id, body.invite, isPlaylistCan(body.can) ? body.can : "edit"); return fresh(); }
+    }
+    if (typeof body.access === "string") {
+      if (!isPlaylistCan(body.can)) return apiError(400, "They can edit it or play it.");
+      setPlaylistAccess(user.username, id, body.access, body.can); return fresh();
     }
     if (typeof body.drop === "string") { dropFromPlaylist(user.username, id, body.drop); return fresh(); }
     if (body.join === true) { joinPlaylist(user.username, id); return fresh(); }

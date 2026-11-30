@@ -81,12 +81,24 @@ data class Sharing(
     val shares: List<Share> = emptyList(), val inherited: List<InheritedShare> = emptyList(), val space: ShareSpace = ShareSpace(),
     /** Your own access to it; null where the answer doesn't say (Drive's). */
     val role: String? = null,
-    /** Its public, read-only link, when on. */
+    /** Its public link, when on (Notes'). */
     val link: String? = null,
-)
+    /** What that link lets people do: "view", or (signed in) "edit". */
+    val linkAccess: String? = null,
+    /** Drive's: whether it can have a link (a file or a notebook), and the link while it's on. */
+    val linkable: Boolean? = null,
+    val publicLink: PublicLink? = null,
+) {
+    /** Its link and what it lets people do, whichever app answered. */
+    val linkNow: PublicLink? get() = publicLink ?: link?.let { PublicLink(it, linkAccess ?: "view") }
+}
+
+/** A link that's on: its address, and whether it opens to "view" or "edit". */
+@Serializable
+data class PublicLink(val url: String, val access: String = "view")
 
 @Serializable
-private data class NoteLinkAnswer(val link: String? = null)
+private data class NoteLinkAnswer(val link: String? = null, val linkAccess: String? = null)
 
 /** An edit made with no connection, kept on the phone until it can be sent under the version rule. */
 @Serializable
@@ -160,9 +172,12 @@ class Notes(private val session: Session, private val platform: Platform) {
         return runCatching { json.decodeFromString<Sharing>(text) }.getOrNull()?.takeIf { text.contains("\"shares\"") }
     }
 
-    /** Turns its public link on (giving it) or off. */
-    suspend fun link(id: String, notebook: Boolean, on: Boolean): String? =
-        read<NoteLinkAnswer>(send("${base(id, notebook)}/link", if (on) HttpMethod.Post else HttpMethod.Delete)).link
+    /** Turns its link on to "view" or "edit" (giving it), or (null) off. */
+    suspend fun link(id: String, notebook: Boolean, access: String?): PublicLink? {
+        if (access == null) { send("${base(id, notebook)}/link", HttpMethod.Delete); return null }
+        val answer = read<NoteLinkAnswer>(send("${base(id, notebook)}/link", HttpMethod.Post, buildJsonObject { put("access", access) }))
+        return answer.link?.let { PublicLink(it, answer.linkAccess ?: access) }
+    }
 
     /** Leaves something shared with you. */
     suspend fun leave(id: String, notebook: Boolean, me: String) {

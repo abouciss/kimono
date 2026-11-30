@@ -101,7 +101,7 @@ fun MusicHomeScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go
             val personal = h.listenAgain.size >= 6
             if (personal) item(key = "again") { ListenAgain(player, h.listenAgain.filter { player.ratingOf("track", it.key) != "down" }, me, firstName, go) }
             else if (h.jumpBack.size > 1) item {
-                Shelf("Jump back in") { items(h.jumpBack.take(12), key = { "jb" + it.key }) { t -> SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.play(h.jumpBack, h.jumpBack.indexOf(t), QueueSource("history", "recent", "Played lately")) } } }
+                Shelf("Jump back in") { items(h.jumpBack.take(12), key = { "jb" + it.key }) { t -> SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.pick(h.jumpBack, h.jumpBack.indexOf(t), QueueSource("history", "recent", "Played lately")) } } }
             }
         }
         /* Parties someone asked you to: a line to join each. */
@@ -145,7 +145,7 @@ fun MusicHomeScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go
                             Text(if (personal) "Popular right now" else chart.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             TextButtonSmall("See all") { go(MusicRoutes.mix("chart")) }
                         }
-                        chart.items.take(5).forEachIndexed { i, t -> SongRow(player, t, { player.play(chart.items, i, QueueSource("chart", "chart", chart.title)) }, go, number = i + 1) }
+                        chart.items.take(5).forEachIndexed { i, t -> SongRow(player, t, { player.pick(chart.items, i, QueueSource("chart", "chart", chart.title)) }, go, number = i + 1) }
                     }
                 } }
             }
@@ -313,7 +313,7 @@ private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono
                         row.forEach { t ->
                             val i = tracks.indexOf(t)
                             AgainTile(t, i, player.current?.key == t.key, player.playing, Modifier.weight(1f), onHold = { held = t }) {
-                                if (player.current?.key == t.key) player.toggle() else player.play(tracks, i, source)
+                                if (player.current?.key == t.key) player.toggle() else player.pick(tracks, i, source)
                             }
                         }
                         repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
@@ -381,7 +381,7 @@ private fun FriendRecord(player: MusicPlayer, f: FriendListening, go: MusicGo) {
     val first = f.name.substringBefore(' ').ifBlank { f.username }
     Box {
     app.kimono.ui.InkMenu(menu, { menu = false }) {
-        app.kimono.ui.InkMenuItem("Play “${f.track.title}”", icon = "play", onClick = { menu = false; player.play(listOf(f.track), 0, QueueSource("friend", f.username, f.name)) })
+        app.kimono.ui.InkMenuItem("Play “${f.track.title}”", icon = "play", onClick = { menu = false; player.pick(listOf(f.track), 0, QueueSource("friend", f.username, f.name)) })
         app.kimono.ui.InkMenuItem("Listen together with $first", icon = "people", enabled = player.party == null, onClick = {
             menu = false
             scope.launch { startParty(player, listOf(f.username), keys = listOf(f.track.key)) }
@@ -460,11 +460,11 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
                 }
                 PlayAll(player, g.tracks, src, Modifier.padding(vertical = 8.dp), download = false)
             }
-            itemsIndexed(g.tracks.take(8), key = { _, t -> "g" + t.key }) { i, t -> SongRow(player, t, { player.play(g.tracks, i, src) }, go) }
+            itemsIndexed(g.tracks.take(8), key = { _, t -> "g" + t.key }) { i, t -> SongRow(player, t, { player.pick(g.tracks, i, src) }, go) }
             if (g.artists.isNotEmpty()) item(key = "gartists") { Shelf("Artists") { items(g.artists, key = { "ga" + it.key }) { ArtistTile(it, go, 100.dp) } } }
             if (g.tracks.size > 8) {
                 item(key = "gmore") { Text("More ${g.title}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(g.tracks.drop(8), key = { _, t -> "gm" + t.key }) { i, t -> SongRow(player, t, { player.play(g.tracks, i + 8, src) }, go) }
+                itemsIndexed(g.tracks.drop(8), key = { _, t -> "gm" + t.key }) { i, t -> SongRow(player, t, { player.pick(g.tracks, i + 8, src) }, go) }
             }
             if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, go) } } }
             if (f.tracks.isNotEmpty()) {
@@ -541,7 +541,7 @@ fun MusicYouScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go:
                     item { BringInTile { bringing = true } }
                 }
             }
-            if (m.onRepeat.isNotEmpty()) item { Shelf("On repeat") { items(m.onRepeat, key = { "r" + it.key }) { t -> SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.play(m.onRepeat, m.onRepeat.indexOf(t), QueueSource("repeat", "me", "On repeat")) } } } }
+            if (m.onRepeat.isNotEmpty()) item { Shelf("On repeat") { items(m.onRepeat, key = { "r" + it.key }) { t -> SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.pick(m.onRepeat, m.onRepeat.indexOf(t), QueueSource("repeat", "me", "On repeat")) } } } }
             if (m.artists.isNotEmpty()) item { Shelf("Your top artists") { items(m.artists, key = { it.key }) { ArtistTile(it, go, 104.dp) } } }
         }
     }
@@ -617,7 +617,7 @@ private fun SongList(player: MusicPlayer, title: String, tracks: List<Track>?, p
                 tracks.isEmpty() -> item { Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp)) }
                 else -> {
                     item { PlayAll(player, tracks, source, Modifier.padding(vertical = 8.dp)) }
-                    itemsIndexed(tracks, key = { i, t -> "$i" + t.key }) { i, t -> SongRow(player, t, { player.play(tracks, i, source) }, go) }
+                    itemsIndexed(tracks, key = { i, t -> "$i" + t.key }) { i, t -> SongRow(player, t, { player.pick(tracks, i, source) }, go) }
                 }
             }
         }

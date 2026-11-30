@@ -28,3 +28,7 @@
   .np-title { padding: 4px 22px 0; font-size: 28px; }
   .np-text { height: calc(100dvh - 160px); }
 }
+/* An edit link, read by someone signed out: the way in to edit it. */
+.np-edit { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+.np-edit a { font: 600 14px/20px var(--k-sans); color: var(--k-accent); text-decoration: none; }
+.np-edit a:hover { text-decoration: underline; }

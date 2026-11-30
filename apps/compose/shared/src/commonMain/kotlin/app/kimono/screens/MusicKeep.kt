@@ -222,7 +222,7 @@ fun MusicDownloadsScreen(player: MusicPlayer, free: Long?, go: MusicGo, back: ()
                         }
                     }
                 }
-                itemsIndexed(tracks, key = { _, t -> "k" + t.key }) { i, t -> SongRow(player, t, { player.play(tracks, i, source) }, go) }
+                itemsIndexed(tracks, key = { _, t -> "k" + t.key }) { i, t -> SongRow(player, t, { player.pick(tracks, i, source) }, go) }
                 item(key = "clear") {
                     Text("Remove all downloads", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(start = 12.dp, top = 20.dp).clip(RoundedCornerShape(12.dp)).clickable { clearing = true }.padding(horizontal = 8.dp, vertical = 10.dp))
@@ -364,7 +364,7 @@ fun OfflineDeck(player: MusicPlayer, go: MusicGo, retry: suspend () -> Unit) {
     }
     if (tracks.isNotEmpty()) Shelf("Downloaded") {
         items(tracks.take(20), key = { "off" + it.key }) { t ->
-            SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.play(tracks, tracks.indexOf(t), source) }
+            SleeveTile(t.title, t.byline, t.cover, player.current?.key == t.key && player.playing) { player.pick(tracks, tracks.indexOf(t), source) }
         }
     }
     }

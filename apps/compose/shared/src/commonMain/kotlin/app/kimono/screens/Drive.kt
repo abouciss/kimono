@@ -854,13 +854,15 @@ private fun Empty(text: String) {
 }
 
 
-/** How the share sheet reads and changes a Drive folder's or file's sharing: the same sheet, without a public link. */
+/** How the share sheet reads and changes a Drive folder's or file's sharing, and a file's link. */
 internal fun driveShareTarget(model: DriveModel, node: DriveNode, canEdit: Boolean) = ShareTarget(
     name = node.name,
     known = null,
     load = { model.drive.shares(node.id) },
     set = { username, role -> model.drive.share(node.id, username, role) },
     people = model.drive.people,
+    /* A file can have a link, to view or edit; a folder can't. */
+    link = if (node.kind == "file") { access -> model.drive.setLink(node.id, access) } else null,
     canEdit = canEdit,
 )
 

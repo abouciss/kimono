@@ -237,7 +237,7 @@ export async function act(cfg: MusicConfig, id: string, username: string, raw: R
   if (type === "add" || type === "replace") {
     const tracks = await tracksFor(keys(raw.keys), 200);
     if (!tracks.length) return answer(400);
-    commit(room, type === "add" ? addSongs(room.party, tracks, raw.where === "next" ? "next" : "end", Date.now()) : replaceWith(room.party, tracks, Date.now()));
+    commit(room, type === "add" ? addSongs(room.party, tracks, raw.where === "now" || raw.where === "next" ? raw.where : "end", Date.now()) : replaceWith(room.party, tracks, Date.now()));
     return answer();
   }
   const cmd = parseCommand(raw);

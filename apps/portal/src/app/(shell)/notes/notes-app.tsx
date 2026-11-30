@@ -9,7 +9,8 @@ import { Choice, cx, InkBlot, InkPortraitFrame, InkLoader, Seal } from "@kimono/
 import { HoldSeal } from "@/components/hold-seal";
 import { InkCrest } from "@/components/ink-crest";
 import { Portrait as Face } from "@/components/portrait";
-import { knowPeople, PeopleSearch, usePeopleBook } from "@/components/people-search";
+import { usePeopleBook } from "@/components/people-search";
+import { ShareSheet as SharedSheet } from "@/components/share-sheet";
 import { SkeletonRows } from "@/components/skeleton";
 import { swap } from "@/components/motion";
 import { notes, when, type Cursor, type Library, type Note, type Notebook, type Person, type Section, type Shareable, type Sharing } from "./api";
@@ -386,7 +387,7 @@ export function NotesApp({ me, publicLinks }: { me: string; publicLinks: boolean
         searchRef={searchField} docked={docked} onNarrow={docked && showing ? () => { setPlacesOpen(false); setPinned(false); } : undefined} notebookOf={notebookOf} onNew={startNew} onPlace={openPlace} onReload={load} onToast={setToast} under={under}
         onShare={setSharing} onLeave={setLeaving} onOpenNote={openNote} current={openId} onClose={() => { setPlacesOpen(false); placeButton.current?.focus(); }} />
     </aside>
-    {sharingThing ? <ShareSheet thing={sharingThing} me={me} people={people} publicLinks={publicLinks}
+    {sharingThing ? <ShareSheet thing={sharingThing} me={me} publicLinks={publicLinks}
       owner={(sharingThing.kind === "notebook" ? lib?.notebooks.find((n) => n.id === sharingThing.id) : lib?.notes.find((n) => n.id === sharingThing.id))?.createdBy ?? me}
       onClose={(changed) => { const id = sharingThing.id; setSharing(null); if (changed) { setArriving(id); setTimeout(() => setArriving(null), 900); setFacesAsked((n) => n + 1); } }} /> : null}
     {leavingThing ? <LeaveSheet thing={leavingThing} me={me} onClose={() => setLeaving(null)} onToast={setToast}
@@ -808,21 +809,19 @@ const asShareable = (notebook: Notebook): Shareable => ({ kind: "notebook", id: 
 const listed = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /**
- * Sharing a notebook or a note, as a chat is shared: find people to add, who
- * has it (its owner first), each able to view or edit, taken off with ×; then
- * general access, its public link. Every change applies as it is made. A
- * viewer sees who has it, and nothing to change.
+ * Sharing a notebook or a note, in the sheet every app shares with
+ * (components/share-sheet): find people to add, who has it (its owner first),
+ * each able to view or edit, taken off with ×; then who its link opens for.
+ * Every change applies as it is made. A viewer sees who has it, and nothing to change.
  */
-function ShareSheet({ thing, me, owner, people, publicLinks, onClose }: { thing: Shareable; me: string; owner: string; people: Record<string, Person>; publicLinks: boolean; onClose: (changed: boolean) => void }) {
+function ShareSheet({ thing, me, owner, publicLinks, onClose }: { thing: Shareable; me: string; owner: string; publicLinks: boolean; onClose: (changed: boolean) => void }) {
   const [info, setInfo] = useState<Sharing | null>(null);
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
-  const { copied, copy } = useCopy();
-  const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => { box.current?.showModal(); }, []);
+  const book = usePeopleBook();
   useEffect(() => { notes.sharing(thing).then(setInfo, () => setProblem(oops)); }, [thing]);
-  const nameOf = (username: string) => people[username.toLowerCase()]?.name ?? username;
+  const nameOf = (username: string) => book[username.toLowerCase()]?.name ?? username;
   const editing = info?.role === "owner" || info?.role === "editor";
   const working = (key: string, on: boolean) => setBusy((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
   const change = async (username: string, role: "editor" | "viewer" | null) => {
@@ -835,63 +834,26 @@ function ShareSheet({ thing, me, owner, people, publicLinks, onClose }: { thing:
     } catch (error) { setProblem(error instanceof Error && /account|already/.test(error.message) ? error.message : oops); void notes.sharing(thing).then(setInfo, () => {}); }
     finally { working(username, false); }
   };
-  const link = async (on: boolean) => {
+  const setLink = async (access: "off" | "view" | "edit") => {
     setProblem(null); working("link", true);
-    try { const url = await notes.link(thing, on); setInfo((now) => now && { ...now, link: url }); } catch { setProblem(oops); }
+    try { const next = await notes.link(thing, access === "off" ? null : access); setInfo((now) => now && { ...now, ...next }); setChanged(true); } catch { setProblem(oops); }
     finally { working("link", false); }
   };
   const ownerKey = owner.toLowerCase();
-  const taken = [me, owner, ...(info?.shares ?? []).map((x) => x.username)];
   /* Who has it through its notebook, else who sees it in its space. */
   const vias = new Map<string, string[]>();
   for (const x of info?.inherited ?? []) vias.set(x.via.name, [...(vias.get(x.via.name) ?? []), nameOf(x.username)]);
-  const note = vias.size ? [...vias].map(([via, names]) => `${listed(names)} ${names.length === 1 ? "has" : "have"} it through ${via}.`).join(" ")
-    : info && info.space.members > 1 && info.space.name ? `Everyone in ${info.space.name} can see this.` : null;
-  const general = info?.link ? "read" : "off";
-  /* With no public link, the address still opens it for the people it's shared with. */
-  const url = info?.link ?? `${window.location.origin}${thing.kind === "notebook" ? notesPath(thing.id) : notesPath(null, thing.id)}`;
-  const others = (info?.shares ?? []).filter((m) => m.username.toLowerCase() !== ownerKey);
-  return createPortal(<dialog ref={box} className="nt-share" aria-labelledby="nt-share-title" onClose={() => onClose(changed)} onClick={(event) => { if (event.target === box.current) box.current?.close(); }}>
-    <header><h2 id="nt-share-title">Share &ldquo;{thing.name}&rdquo;</h2></header>
-    <div className="nt-share-body">
-      {info === null && !problem ? <SkeletonRows rows={2} mark={false} /> : null}
-      {info && editing ? <div className="nt-share-find">
-        <PeopleSearch autoFocus skip={taken} onPick={(p) => { knowPeople([p]); void change(p.username, "editor"); }} />
-      </div> : null}
-      {info ? <ul className="nt-share-people">
-        <li className="nt-share-person">
-          <Faces usernames={[owner]} people={people} size={36} />
-          <span className="nt-share-who"><b>{nameOf(owner)}{ownerKey === me.toLowerCase() ? " (you)" : ""}</b><small>Owner</small></span>
-        </li>
-        {others.map((m) => <li key={m.username} className="nt-share-person">
-          <Faces usernames={[m.username]} people={people} size={36} />
-          <span className="nt-share-who"><b>{nameOf(m.username)}{m.username.toLowerCase() === me.toLowerCase() ? " (you)" : ""}</b><small>{editing ? `@${m.username}` : m.role === "editor" ? "Can edit" : "Can view"}</small></span>
-          {editing && m.username.toLowerCase() !== me.toLowerCase() ? <>
-            <Choice compact aria-label={`What ${nameOf(m.username)} can do`} className="nt-share-can" value={m.role} disabled={busy.has(m.username)}
-              options={[{ value: "viewer", label: "Can view" }, { value: "editor", label: "Can edit" }]}
-              onChange={(next) => void change(m.username, next as "editor" | "viewer")} />
-            <button type="button" className="nt-roundbutton" aria-label={`Remove ${nameOf(m.username)}`} title="Remove" disabled={busy.has(m.username)} onClick={() => void change(m.username, null)}><Icon name="close" /></button>
-          </> : null}
-        </li>)}
-      </ul> : null}
-      {note ? <p className="nt-share-note">{note}</p> : null}
-      {info && editing && (publicLinks || info.link) ? <>
-        <h3 className="nt-share-sub">General access</h3>
-        <div className="nt-share-general">
-          <InkBlot className={cx("nt-share-mark", general !== "off" && "is-open")} tint={general === "off" ? tint.quiet : "#a84d63"} seed="share"><Icon name={general === "off" ? "lock" : "link"} /></InkBlot>
-          <Choice aria-label="General access" className="nt-share-link" value={general} disabled={busy.has("link")}
-            options={[{ value: "off", label: "Only people invited" }, ...(publicLinks || info.link ? [{ value: "read", label: "Anyone with the link can view" }] : [])]}
-            onChange={(next) => void link(next === "read")} />
-        </div>
-      </> : null}
-    </div>
-    <footer>
-      {problem ? <span className="nt-problem" role="alert">{problem}</span> : null}
-      <Seal type="button" compact tone="quiet" disabled={!info} onClick={() => copy(url)}><Icon name={copied ? "tick" : "link"} />{copied ? "Copied" : "Copy link"}</Seal>
-      <span className="nt-grow" />
-      <Seal type="button" compact onClick={() => box.current?.close()}>Done</Seal>
-    </footer>
-  </dialog>, document.body);
+  const lead = vias.size ? [...vias].map(([via, names]) => `${listed(names)} ${names.length === 1 ? "has" : "have"} it through ${via}.`).join(" ")
+    : info && info.space.members > 1 && info.space.name ? `Everyone in ${info.space.name} can see this.` : undefined;
+  const role = (r: string) => r === "editor" ? "edit" as const : "view" as const;
+  return <SharedSheet name={thing.name} me={me} owner={owner} loading={info === null && !problem} problem={problem} canChange={editing} busy={busy} lead={lead}
+    people={(info?.shares ?? []).filter((m) => m.username.toLowerCase() !== ownerKey).map((m) => ({ username: m.username, access: role(m.role) }))}
+    onAdd={(p, access) => change(p.username, access === "edit" ? "editor" : "viewer")}
+    onAccess={(username, access) => change(username, access === "edit" ? "editor" : "viewer")}
+    onRemove={(username) => change(username, null)}
+    link={info && (publicLinks || info.link) ? { access: info.link ? info.linkAccess ?? "view" : "off", url: info.link, busy: busy.has("link"), onChange: setLink,
+      offers: publicLinks ? ["off", "view", "edit"] : ["off", ...(info.link ? [info.linkAccess ?? "view" as const] : [])] } : null}
+    onClose={() => onClose(changed)} />;
 }
 
 /** A notebook's crest and its colour, each applied as it is picked. */
@@ -921,13 +883,6 @@ function CrestSheet({ notebook, onClose, onPick }: { notebook: Notebook; onClose
     </div>
     <footer><span className="nt-grow" /><Seal type="button" compact onClick={() => box.current?.close()}>Done</Seal></footer>
   </dialog>, document.body);
-}
-
-/** Copies a link, saying so on the button for a moment. */
-function useCopy() {
-  const [copied, setCopied] = useState(false);
-  const copy = (url: string) => { void navigator.clipboard.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }, () => {}); };
-  return { copied, copy };
 }
 
 /** Moves a note to another notebook or section in the same space. */

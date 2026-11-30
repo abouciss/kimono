@@ -1,8 +1,10 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { accentRamp, AppBloom } from "@kimono/ui";
-import { db, DriveProblem, publicFile, publicFolder } from "@/lib/drive";
+import { Crossing } from "@/components/crossing";
+import { apiUser } from "@/lib/api-v1";
+import { db, DriveProblem, joinByLink, publicFile, publicFolder } from "@/lib/drive";
 import { driveConfig } from "@/lib/drive/config";
 import { isNoteName, textOf, titleOf } from "@/lib/notes";
 import { notesConfig, notesIdentity } from "@/lib/notes/config";
@@ -50,12 +52,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PublicNotePage({ params }: Props) {
   const settings = await linksOn();
   if (!settings) notFound();
-  const what = await shown((await params).token);
+  const { token } = await params;
+  /* A link to edit: someone signed in is given it to edit and sent into Notes; anyone else reads it here, and may sign in. */
+  const editLink = db().prepare("SELECT 1 FROM links WHERE token = ? AND revoked_at IS NULL AND access = 'edit'").get(token) !== undefined;
+  if (editLink) {
+    const user = await apiUser();
+    const joined = user ? joinByLink(db(), token, user.username) : null;
+    if (joined) redirect(joined.kind === "folder" ? `/notes?in=${encodeURIComponent(joined.id)}` : `/notes?n=${encodeURIComponent(joined.id)}`);
+  }
+  const what = await shown(token);
   const app = await notesIdentity(settings);
   const ramp = accentRamp(app.accent);
   const palette = { "--k-app-accent": ramp.deep, "--k-accent": ramp.deep, "--k-accent-pale": ramp.tint } as CSSProperties;
   return <div className="np" style={palette}>
     <main className="np-main">
+      {what && editLink ? <p className="np-edit"><Crossing kind="kakejiku" href={`/login?callbackUrl=${encodeURIComponent(`/n/${token}`)}`}>Sign in to edit</Crossing></p> : null}
       {what ? <PublicReader title={what.kind === "notebook" ? what.name : null} sections={what.kind === "notebook" ? what.sections : []} notes={what.kind === "notebook" ? what.notes : [what.note]} />
         : <p className="np-gone">This link doesn&apos;t work any more.</p>}
     </main>

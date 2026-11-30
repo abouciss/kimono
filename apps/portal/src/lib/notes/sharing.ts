@@ -3,7 +3,7 @@ import "server-only";
 import { portalOrigin } from "../account";
 import { apiJson, apiUser, crossSite, readJson, unauthorized } from "../api-v1";
 import { listAccounts } from "../directory";
-import { db, DriveProblem, linkFile, nodeFor, publicLinksAllowed, roleIn, roleOn, sharesOn, shareNode, unlinkFile } from "../drive";
+import { db, DriveProblem, linkAccessOf, linkFile, nodeFor, publicLinksAllowed, roleIn, roleOn, sharesOn, shareNode, unlinkFile, type NodeLinkAccess } from "../drive";
 import { notebookFor, noteFor } from "./model";
 import { notes } from "./index";
 
@@ -26,7 +26,7 @@ function view(id: string, username: string) {
   const members = roleIn(db(), node.spaceId, username)
     ? (db().prepare("SELECT username, role FROM members WHERE space_id = ? ORDER BY added_at").all(node.spaceId) as { username: string; role: "owner" | "editor" | "viewer" }[])
     : [];
-  return { ...info, members, role: roleOn(db(), id, username), link: node.link ? publicUrl(node.link) : null };
+  return { ...info, members, role: roleOn(db(), id, username), link: node.link ? publicUrl(node.link) : null, linkAccess: node.link ? linkAccessOf(db(), id) ?? "view" : null };
 }
 
 /** Who it's shared with, who has it through its notebook, who sees it in its space, and its public link. */
@@ -60,16 +60,24 @@ export async function putSharing(request: Request, id: string, check: Check) {
   });
 }
 
-/** Turns on its public link (read-only, no sign-in) and returns it. */
+/**
+ * Turns on its public link and returns it: anyone with it reads it, no sign-in; with
+ * `{ access: "edit" }`, someone signed in who opens it edits it too (it's shared with them).
+ */
 export async function postLink(request: Request, id: string, check: Check) {
   const refused = crossSite(request);
   if (refused) return refused;
   const user = await apiUser();
   if (!user) return unauthorized();
+  /* An empty body is the old call: a reading link. */
+  const read = !request.headers.get("content-type") ? null : await readJson(request);
+  if (read && "response" in read) return read.response;
+  const access = (read?.body as { access?: unknown } | undefined)?.access as NodeLinkAccess | undefined;
   return notes(async () => {
     check(id, user.username);
     await publicLinksAllowed();
-    return apiJson({ link: publicUrl(linkFile(db(), id, user.username)) });
+    const link = publicUrl(linkFile(db(), id, user.username, access));
+    return apiJson({ link, linkAccess: linkAccessOf(db(), id) });
   });
 }
 

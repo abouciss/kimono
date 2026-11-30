@@ -186,7 +186,7 @@ class MusicParty(val id: String, private val player: MusicPlayer, private val sc
     fun move(from: Int, to: Int) = send { put("type", "move"); put("from", from); put("to", to) }
     fun add(tracks: List<Track>, where: String) {
         send { put("type", "add"); put("where", where); putJsonArray("keys") { tracks.forEach { add(it.key) } } }
-        player.say(if (where == "next") "Playing next for everyone" else "Added to the party's queue")
+        player.say(when (where) { "next" -> "Playing next for everyone"; "now" -> "Playing now for everyone"; else -> "Added to the party's queue" })
     }
     fun replace(tracks: List<Track>) = send { put("type", "replace"); putJsonArray("keys") { tracks.forEach { add(it.key) } } }
     fun react(emoji: String) { float(emoji, ""); send { put("type", "react"); put("emoji", emoji) } }

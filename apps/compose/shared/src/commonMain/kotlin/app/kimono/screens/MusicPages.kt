@@ -85,7 +85,7 @@ fun MusicArtistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> 
             }
             item { PlayAll(player, p.top, QueueSource("artist", key, p.artist.name), Modifier.padding(vertical = 12.dp)) }
             item { Text("Popular", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-            itemsIndexed(p.top.take(10), key = { _, t -> "t" + t.key }) { i, t -> SongRow(player, t, { player.play(p.top, i, QueueSource("artist", key, p.artist.name)) }, go, number = i + 1) }
+            itemsIndexed(p.top.take(10), key = { _, t -> "t" + t.key }) { i, t -> SongRow(player, t, { player.pick(p.top, i, QueueSource("artist", key, p.artist.name)) }, go, number = i + 1) }
             val albums = p.albums.filter { it.kind == "album" || it.kind == "compile" }
             val singles = p.albums.filter { it.kind == "single" || it.kind == "ep" }
             if (albums.isNotEmpty()) item { Shelf("Albums") { items(albums, key = { it.key }) { AlbumTile(player, it, go) } } }
@@ -127,7 +127,7 @@ fun MusicAlbumScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> U
                     IconButton(onClick = { adding = true }) { Icon(kimonoIcon("plus"), "Add to playlist") }
                 }
             }
-            itemsIndexed(a.tracks, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.play(a.tracks, i, src) }, go, number = i + 1, art = false) }
+            itemsIndexed(a.tracks, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.pick(a.tracks, i, src) }, go, number = i + 1, art = false) }
             a.artist?.let { ar -> item { Seal("More by ${ar.name}", { go(MusicRoutes.artist(ar.key)) }, tone = SealTone.Quiet, compact = true, modifier = Modifier.padding(20.dp)) } }
         }
     }
@@ -163,7 +163,7 @@ fun MusicSongScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Un
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    FilledIconButtonBig(if (now && player.playing) "pause" else "play", "Play") { if (now) player.toggle() else player.play(listOf(t), 0, QueueSource("song", key, t.title)) }
+                    FilledIconButtonBig(if (now && player.playing) "pause" else "play", "Play") { if (now) player.toggle() else player.pick(listOf(t), 0, QueueSource("song", key, t.title)) }
                     IconButton(onClick = { menu = true }) { Icon(kimonoIcon("more"), "More") }
                 }
             }
@@ -192,7 +192,7 @@ fun MusicSongScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Un
             val rest = more.filter { it.key != t.key }
             if (rest.isNotEmpty()) {
                 item { Text("From ${t.album?.title ?: "the album"}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
-                itemsIndexed(rest.take(8), key = { _, x -> "m" + x.key }) { i, x -> SongRow(player, x, { player.play(rest, i, QueueSource("album", t.album?.key ?: "", t.album?.title ?: "")) }, go) }
+                itemsIndexed(rest.take(8), key = { _, x -> "m" + x.key }) { i, x -> SongRow(player, x, { player.pick(rest, i, QueueSource("album", t.album?.key ?: "", t.album?.title ?: "")) }, go) }
             }
         }
     }
@@ -220,7 +220,7 @@ fun MusicPlaylistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -
         KimonoTopBar("", onBack = back) {
             if (page?.who == "owner") IconButton(onClick = { sharing = true }) { Icon(kimonoIcon("people"), "Share") }
             if (page?.public == true || page?.who == "owner") IconButton(onClick = { player.share("/music/playlist/$id") }) { Icon(kimonoIcon("share"), "Send the link") }
-            if (page?.edits == true) IconButton(onClick = { menu = true }) { Icon(kimonoIcon("more"), "More") }
+            if (page?.edits == true || page?.who == "member") IconButton(onClick = { menu = true }) { Icon(kimonoIcon("more"), "More") }
         }
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 24.dp)) {
@@ -246,7 +246,8 @@ fun MusicPlaylistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             p.owner?.let { Portrait(it.picture, it.name, it.username, 40.dp) }
-                            Text("${p.owner?.name?.substringBefore(' ') ?: "A friend"} asked you onto this playlist", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            val listens = p.members.firstOrNull { it.username.equals(player.me, ignoreCase = true) }?.can == "view"
+                            Text("${p.owner?.name?.substringBefore(' ') ?: "A friend"} ${if (listens) "shared this playlist with you" else "asked you onto this playlist"}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                             Seal("No thanks", { leave() }, tone = SealTone.Quiet, compact = true)
@@ -257,13 +258,13 @@ fun MusicPlaylistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -
             }
             item { PlayAll(player, p.tracks, src, Modifier.padding(vertical = 12.dp)) }
             if (p.tracks.isEmpty()) item { Text(if (p.edits) "Add songs from any song's menu." else "Nothing in it yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp)) }
-            itemsIndexed(p.tracks, key = { i, t -> "$i" + t.key }) { i, t -> SongRow(player, t, { player.play(p.tracks, i, src) }, go) }
+            itemsIndexed(p.tracks, key = { i, t -> "$i" + t.key }) { i, t -> SongRow(player, t, { player.pick(p.tracks, i, src) }, go) }
         }
     }
     val p = page
     if (arranging && p != null) ArrangeSheet(p, onMove = { from, to -> change { player.music.setPlaylist(id, p.tracks.map { it.key }.toMutableList().apply { add(to, removeAt(from)) }) } }, onRemove = { i -> change { player.music.setPlaylist(id, p.tracks.filterIndexed { n, _ -> n != i }.map { it.key }) } }) { arranging = false }
     if (menu && p != null) InkSheet(onDismissRequest = { menu = false }) {
-        if (p.tracks.isNotEmpty()) InkMenuItem("Arrange songs", { menu = false; arranging = true }, icon = "move")
+        if (p.edits && p.tracks.isNotEmpty()) InkMenuItem("Arrange songs", { menu = false; arranging = true }, icon = "move")
         InkMenuItem("Add to queue", { menu = false; player.addToQueue(p.tracks) }, icon = "plus")
         /* Only the owner renames, shares or deletes; anyone on it can leave. */
         if (p.who == "owner") {
@@ -291,10 +292,15 @@ fun MusicPlaylistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -
     )
 }
 
+/* On a playlist, viewing is listening. */
+private val playlistWords = listOf("view" to "Listen", "edit" to "Edit")
+
 /** Who a playlist is for: private or public, and the friends asked onto it to make it together. */
 @Composable
 private fun PlaylistShareSheet(player: MusicPlayer, p: PlaylistPage, onChange: (suspend () -> PlaylistPage) -> Unit, onDone: () -> Unit) {
     var friends by remember { mutableStateOf<List<app.kimono.data.FriendPerson>?>(null) }
+    /* What a friend asked on next may do: change its songs, or only listen. */
+    var asking by remember { mutableStateOf("edit") }
     LaunchedEffect(Unit) { friends = app.kimono.data.attempt { app.kimono.data.Friends(player.music.session).list().friends }.getOrDefault(emptyList()) }
     val members = p.members.associateBy { it.username }
     InkSheet(onDismissRequest = onDone, seed = "share:${p.id}") {
@@ -311,8 +317,11 @@ private fun PlaylistShareSheet(player: MusicPlayer, p: PlaylistPage, onChange: (
                 }
             }
         }
-        Text("Make it together", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 4.dp))
         val list = friends
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Make it together", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (!list.isNullOrEmpty()) JointSwitch(playlistWords, asking) { asking = it }
+        }
         when {
             list == null -> MusicLoading()
             list.isEmpty() -> Text("Add friends to make playlists together.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -325,8 +334,10 @@ private fun PlaylistShareSheet(player: MusicPlayer, p: PlaylistPage, onChange: (
                             Text(f.name.ifBlank { f.username }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                             Text(if (m == null) "@${f.username}" else if (m.joined) "On it with you" else "Asked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (m != null) Seal(if (m.joined) "Remove" else "Take back", { onChange { player.music.drop(p.id, f.username) } }, tone = SealTone.Quiet, compact = true)
-                        else Seal("Ask", { onChange { player.music.invite(p.id, f.username) } }, compact = true)
+                        if (m != null) {
+                            JointSwitch(playlistWords, if (m.can == "view") "view" else "edit") { can -> if (can != m.can) onChange { player.music.access(p.id, f.username, can) } }
+                            IconButton(onClick = { onChange { player.music.drop(p.id, f.username) } }, modifier = Modifier.size(36.dp)) { Icon(kimonoIcon("close"), if (m.joined) "Remove ${f.name.ifBlank { f.username }}" else "Take back", modifier = Modifier.size(18.dp)) }
+                        } else Seal("Ask", { val can = asking; onChange { player.music.invite(p.id, f.username, can) } }, compact = true)
                     }
                 }
             }
@@ -369,7 +380,7 @@ fun MusicGenreScreen(player: MusicPlayer, id: Int, go: MusicGo, back: () -> Unit
             item { Head({ Cover(p.genre.picture, 200.dp) }, "Genre", p.genre.name, "") }
             item { PlayAll(player, p.tracks, src, Modifier.padding(vertical = 12.dp)) }
             if (p.tracks.isNotEmpty()) item { Text("Top songs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-            itemsIndexed(p.tracks.take(20), key = { _, t -> "t" + t.key }) { i, t -> SongRow(player, t, { player.play(p.tracks, i, src) }, go, number = i + 1) }
+            itemsIndexed(p.tracks.take(20), key = { _, t -> "t" + t.key }) { i, t -> SongRow(player, t, { player.pick(p.tracks, i, src) }, go, number = i + 1) }
             if (p.artists.isNotEmpty()) item { Shelf("Artists") { items(p.artists, key = { it.key }) { ArtistTile(it, go, 104.dp) } } }
             if (p.albums.isNotEmpty()) item { Shelf("Albums") { items(p.albums, key = { it.key }) { AlbumTile(player, it, go) } } }
         }
@@ -391,7 +402,7 @@ fun MusicMixScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Uni
                     if (id == "chart") "Chart" else "Mix", m.title, "${m.items.size} songs${if (minutes > 0) ", ${if (minutes >= 60) "${minutes / 60} hr ${minutes % 60} min" else "$minutes min"}" else ""}")
             }
             item { PlayAll(player, m.items, src, Modifier.padding(vertical = 12.dp)) }
-            itemsIndexed(m.items, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.play(m.items, i, src) }, go, number = i + 1) }
+            itemsIndexed(m.items, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.pick(m.items, i, src) }, go, number = i + 1) }
         }
     }
 }
@@ -422,7 +433,7 @@ fun MusicLikeScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Un
             if (list.isEmpty()) { item { MusicProblem("Nothing like it turned up. Try another song.", retry) }; return@LazyColumn }
             val src = QueueSource("radio", key, "Like ${song?.title ?: "this"}")
             item { PlayAll(player, list, src, Modifier.padding(vertical = 12.dp)) }
-            itemsIndexed(list, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.play(list, i, src) }, go) }
+            itemsIndexed(list, key = { _, t -> t.key }) { i, t -> SongRow(player, t, { player.pick(list, i, src) }, go) }
         }
     }
 }

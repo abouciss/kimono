@@ -8,6 +8,7 @@ import { AppLockup, cx, InkPortraitFrame, Seal, type AppIdentity, BackButton, Ca
 import { useTabTitle } from "@/components/tab-title";
 import { ago, byline, clock, forget, hrefOf, length, musicApi, share, songKeyOf, useMusic, type Album, type FriendListening, type Person, type PlaylistPage, type Track } from "./api";
 import { InkSheet } from "@/components/ink-sheet";
+import { AccessChoice, type Access } from "@/components/share-access";
 import { ImportSheet } from "./import-ui";
 import { askName, askSure } from "./ask";
 import { Icon } from "./icons";
@@ -100,7 +101,7 @@ export function HomeView() {
       <Crossing kind="kakejiku" href="/music/liked" className="km-quick-tile km-quick-liked"><span className="km-quick-art"><Icon name="love" /></span><span>Liked songs</span></Crossing>
       {home.playlists.slice(0, 5).map((pl) => <Crossing kind="kakejiku" key={pl.id} href={hrefOf.playlist(pl.id)} className="km-quick-tile"><Mosaic covers={pl.covers} className="km-quick-art" /><span>{pl.name}</span></Crossing>)}
       {home.jumpBack.slice(0, Math.max(0, 7 - home.playlists.length)).map((t, i) => <button key={t.key} type="button" className={cx("km-quick-tile", p.current?.key === t.key && "km-now")}
-        onClick={() => p.play(home.jumpBack, i, { kind: "history", id: "recent", title: "Recently played" })}>
+        onClick={() => p.pick(home.jumpBack, i, { kind: "history", id: "recent", title: "Recently played" })}>
         <Cover src={t.album?.cover} className="km-quick-art" /><span>{t.title}</span>{p.current?.key === t.key && p.playing ? <Bars /> : null}
       </button>)}
     </div>
@@ -187,7 +188,7 @@ function ListenAgain({ tracks: all }: { tracks: Track[] }) {
         {list.map((t) => {
           const i = tracks.indexOf(t);
           const now = p.current?.key === t.key;
-          return <button key={t.key} type="button" className={cx("km-again-tile", now && "km-now")} onClick={() => now ? p.toggle() : p.play(tracks, i, source)} aria-label={`Play ${t.title}`}>
+          return <button key={t.key} type="button" className={cx("km-again-tile", now && "km-now")} onClick={() => now ? p.toggle() : p.pick(tracks, i, source)} aria-label={p.inParty && !now ? `Add ${t.title} to the queue` : `Play ${t.title}`}>
             <span className="km-again-art">
               <Cover src={t.album?.cover} className="km-again-cover" />
               {i < 3 ? <span className="km-again-rank" aria-hidden="true">{i + 1}</span> : null}
@@ -218,7 +219,7 @@ function FriendsListening({ friends }: { friends: FriendListening[] }) {
           <FriendFace person={f} size={52} now={f.live ? { kind: "listening", art: f.track.album?.cover ?? null } : null} />
           <span className="km-friend-name"><b>{f.name.split(/\s+/)[0]}</b><small>{f.live ? <><span className="km-live-dot" />Listening now</> : ago(f.at)}</small></span>
         </Crossing>
-        <button type="button" className="km-friend-song" onClick={() => p.play([f.track], 0, { kind: "friend", id: f.username, title: `${f.name.split(/\s+/)[0]}'s pick` })} aria-label={`Play ${f.track.title}`}>
+        <button type="button" className="km-friend-song" onClick={() => p.pick([f.track], 0, { kind: "friend", id: f.username, title: `${f.name.split(/\s+/)[0]}'s pick` })} aria-label={`Play ${f.track.title}`}>
           <Cover src={f.track.album?.cover} size={44} />
           <span><b>{f.track.title}</b><small>{byline(f.track)}</small></span>
         </button>
@@ -405,9 +406,12 @@ export function SongView({ id }: { id: string }) {
   return <div className="km-page">
     <Head kind={t.album && album?.album.year ? `Song · ${album.album.year}` : "Song"} title={t.title} art={<Cover src={t.album?.cover} quality="full" className="km-head-cover" />}
       meta={<><ArtistLinksBold artists={t.artists} />{t.album?.key ? <> · <Crossing kind="kakejiku" href={hrefOf.album(t.album.key)}>{t.album.title}</Crossing></> : t.album?.title ? <> · {t.album.title}</> : null} · {clock(t.duration)}</>}>
-      <Seal onClick={() => (here ? p.toggle() : p.play([t], 0, { kind: "song", id: t.key, title: t.title }))}>
+      {p.inParty && !here ? <>
+        <Seal onClick={() => p.addToQueue([t])}><Icon name="queue" />Add to queue</Seal>
+        <Seal tone="quiet" className="km-seal-icon" onClick={() => p.playNow([t])}><Icon name="play" />Play now</Seal>
+      </> : <Seal onClick={() => (here ? p.toggle() : p.play([t], 0, { kind: "song", id: t.key, title: t.title }))}>
         <Icon name={here && p.playing ? "pause" : "play"} />{here && p.playing ? "Pause" : "Play"}
-      </Seal>
+      </Seal>}
       <AddToPlaylist keys={[t.key]} compact={false} />
       <Seal tone="quiet" className="km-seal-icon" onClick={() => setSending(true)}><Icon name="send" />Send to a friend</Seal>
       <Seal tone="quiet" className="km-seal-icon" onClick={async () => { const said = await share(hrefOf.song(t.key), `${t.title} · ${byline(t)}`); if (said) p.say(said); }}><Icon name="share" />Share</Seal>
@@ -457,7 +461,8 @@ export function PlaylistView({ id }: { id: string }) {
   const source = { kind: "playlist", id, title: data.name };
   const role = data.role ?? (data.mine === false ? "listener" : "owner");
   const owner = role === "owner";
-  const edits = owner || role === "member";
+  const edits = owner || (role === "member" && data.canEdit !== false);
+  const mineToPlay = (data.members ?? []).find((m) => m.username === p.you.username)?.can === "view";
   const joined = (data.members ?? []).filter((m) => m.joined);
   const covers = [...new Set(data.tracks.map((t) => t.album?.cover).filter((c): c is string => Boolean(c)))];
   const changed = () => { forget("playlists"); forget("home"); forget("me"); };
@@ -488,7 +493,7 @@ export function PlaylistView({ id }: { id: string }) {
     </Head>
     {role === "invited" ? <div className="km-pl-invite">
       {data.owner ? <Portrait name={data.owner.name} username={data.owner.username} picture={data.owner.picture} size={40} /> : null}
-      <p><b>{data.owner?.name.split(" ")[0] ?? "A friend"}</b> asked you onto this playlist: add, move and take out songs together.</p>
+      <p><b>{data.owner?.name.split(" ")[0] ?? "A friend"}</b> {mineToPlay ? "shared this playlist with you to listen to." : "asked you onto this playlist: add, move and take out songs together."}</p>
       <Seal tone="quiet" compact onClick={() => void leave()}>No thanks</Seal>
       <Seal compact onClick={() => void change({ join: true }, "That didn't go through.")}>Join</Seal>
     </div> : null}
@@ -499,12 +504,17 @@ export function PlaylistView({ id }: { id: string }) {
   </div>;
 }
 
+/* On a playlist, viewing is listening. */
+const playlistWords = { view: "Can listen" } as const;
+
 /** Who a playlist is for: public (friends see it on your profile) or private, and the friends you've asked onto it. */
 function ShareSheet({ data, onClose, onChange }: { data: PlaylistPage; onClose: () => void; onChange: (body: Record<string, unknown>, failed: string) => Promise<void> }) {
   const [friends, setFriends] = useState<Person[] | null>(null);
+  /* What a friend asked on next may do: change its songs, or only listen. */
+  const [asking, setAsking] = useState<Access>("edit");
   useEffect(() => { fetch("/api/v1/friends").then((r) => r.json()).then((b: { friends?: Person[] }) => setFriends(b.friends ?? [])).catch(() => setFriends([])); }, []);
   const members = new Map((data.members ?? []).map((m) => [m.username, m]));
-  return <InkSheet title="Share this playlist" icon="people" tint="#946c25" onClose={onClose} actions={<Seal compact onClick={onClose}>Done</Seal>}>
+  return <InkSheet title="Share this playlist" icon="people" onClose={onClose} actions={<Seal compact onClick={onClose}>Done</Seal>}>
     <div className="km-share">
       <div className="km-share-modes" role="radiogroup" aria-label="Who sees it">
         <button type="button" role="radio" aria-checked={!data.public} className={!data.public ? "is-on" : undefined} onClick={() => void onChange({ public: false }, "That didn't save.")}>
@@ -514,15 +524,17 @@ function ShareSheet({ data, onClose, onChange }: { data: PlaylistPage; onClose: 
           <b>Public</b><small>Friends see it on your profile and can play it</small>
         </button>
       </div>
-      <p className="km-share-head">Make it together</p>
+      <div className="km-share-head"><span>Make it together</span>{friends?.length ? <AccessChoice value={asking} onChange={setAsking} label={playlistWords} /> : null}</div>
       {friends === null ? <p className="km-quiet">…</p> : !friends.length ? <p className="km-quiet">Add friends to make playlists together.</p>
         : <ul className="km-share-list">{friends.map((f) => {
           const m = members.get(f.username);
           return <li key={f.username}>
             <Portrait name={f.name} username={f.username} picture={f.picture} size={36} />
             <span><b>{f.name}</b><small>{m ? (m.joined ? "On it with you" : "Asked") : `@${f.username}`}</small></span>
-            {m ? <Seal tone="quiet" compact onClick={() => void onChange({ drop: f.username }, "That didn't go through.")}>{m.joined ? "Remove" : "Take back"}</Seal>
-              : <Seal compact onClick={() => void onChange({ invite: f.username }, "They weren't asked.")}>Ask</Seal>}
+            {m ? <>
+              <AccessChoice who={f.name} value={m.can === "view" ? "view" : "edit"} label={playlistWords} onChange={(can) => void onChange({ access: f.username, can }, "That didn't save.")} />
+              <Seal tone="quiet" compact onClick={() => void onChange({ drop: f.username }, "That didn't go through.")}>{m.joined ? "Remove" : "Take back"}</Seal>
+            </> : <Seal compact onClick={() => void onChange({ invite: f.username, can: asking }, "They weren't asked.")}>Ask</Seal>}
           </li>;
         })}</ul>}
     </div>

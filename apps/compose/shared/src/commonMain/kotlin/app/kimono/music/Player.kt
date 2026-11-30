@@ -338,9 +338,19 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         save()
     }
 
+    /**
+     * A song picked from a list: on your own it plays the list from there; listening
+     * together it joins the party's queue, so no one's song is cut off.
+     */
+    fun pick(list: List<Track>, start: Int, from: QueueSource? = null) {
+        party?.let { p -> list.getOrNull(start)?.let { p.add(listOf(it), "end") }; return }
+        play(list, start, from)
+    }
+
     /** One song and then songs like it (a song picked from search): the rest come in as soon as the server has them. */
     fun playWithRadio(track: Track) {
-        if (party != null || offline) { play(listOf(track)); return }
+        if (party != null) { pick(listOf(track), 0); return }
+        if (offline) { play(listOf(track)); return }
         play(listOf(track), 0, QueueSource("radio", track.key, "Like ${track.title}"))
         scope.launch {
             val more = runCatching { music.radio(track.key, listOf(track.key)) }.getOrNull().orEmpty()
@@ -417,6 +427,16 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         tracks = tracks.take(index + 1) + list + tracks.drop(index + 1)
         say(if (list.size == 1) "Playing next" else "${list.size} songs play next")
         save(); suggest()
+    }
+
+    /** Plays these at once, keeping what was coming after them: a listen party's "Play now". */
+    fun playNow(list: List<Track>) {
+        party?.let { it.add(list, "now"); return }
+        if (tracks.isEmpty()) { play(list); return }
+        tracks = tracks.take(index + 1) + list + tracks.drop(index + 1)
+        index += 1
+        load(tracks[index], true)
+        upcoming(); save()
     }
 
     fun addToQueue(list: List<Track>) {

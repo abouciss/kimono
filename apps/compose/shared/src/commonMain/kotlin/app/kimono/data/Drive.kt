@@ -125,7 +125,7 @@ private data class SpaceList(val spaces: List<DriveSpace>)
 private data class TrashList(val items: List<DriveNode>)
 
 @Serializable
-private data class LinkAnswer(val url: String)
+private data class LinkAnswer(val url: String, val access: String? = null)
 
 /** One of the person's other Kimono apps, for "More Kimono apps". */
 @Serializable
@@ -384,6 +384,17 @@ class Drive(private val session: Session) {
 
     /** Turns on the file's public link (or returns the one it has). */
     suspend fun link(id: String): String = json.decodeFromString<LinkAnswer>(session.call("/api/v1/drive/nodes/$id/link", HttpMethod.Post)).url
+
+    /** Turns a file's link on to "view" or (signed in) "edit", or (null) off. */
+    suspend fun setLink(id: String, access: String?): PublicLink? {
+        if (access == null) { unlink(id); return null }
+        val text = session.call("/api/v1/drive/nodes/$id/link", HttpMethod.Post) {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("access", access) }.toString())
+        }
+        val answer = json.decodeFromString<LinkAnswer>(text)
+        return PublicLink(answer.url, answer.access ?: access)
+    }
 
     suspend fun unlink(id: String) { session.call("/api/v1/drive/nodes/$id/link", HttpMethod.Delete) }
 

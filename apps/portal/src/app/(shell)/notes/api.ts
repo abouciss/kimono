@@ -25,6 +25,8 @@ export type Sharing = {
   /** Who is in its space, when you are too. */
   members?: { username: string; role: Role }[];
   space: { id: string; name: string; members: number }; role: Role | null; link: string | null;
+  /** What its link lets people do: read, or, signed in, edit. */
+  linkAccess?: "view" | "edit" | null;
 };
 /** What can be shared: a notebook, or a single note. */
 export type Shareable = { kind: "notebook" | "note"; id: string; name: string };
@@ -78,7 +80,9 @@ export const notes = {
   sharing: (thing: Pick<Shareable, "kind" | "id">) => call<Sharing>(`${base(thing)}/members`),
   /** Shares it with someone, changes what they may do, or (null) takes them off; yourself with null is leaving. */
   share: (thing: Pick<Shareable, "kind" | "id">, username: string, role: "editor" | "viewer" | null) => call<Sharing | { left: true }>(`${base(thing)}/members`, json("PUT", { username, role })),
-  link: (thing: Pick<Shareable, "kind" | "id">, on: boolean) => call<{ link: string | null }>(`${base(thing)}/link`, on ? { method: "POST" } : { method: "DELETE" }).then((r) => r.link),
+  /** Its link on, to read or (signed in) edit, or off (null). */
+  link: (thing: Pick<Shareable, "kind" | "id">, access: "view" | "edit" | null) => call<{ link: string | null; linkAccess?: "view" | "edit" | null }>(`${base(thing)}/link`, access ? { method: "POST", body: JSON.stringify({ access }) } : { method: "DELETE" })
+    .then((r) => ({ link: r.link, linkAccess: r.link ? r.linkAccess ?? access : null })),
   /** Writing together: the text now and its change number, to start from (lib/notes/live.ts). */
   join: (id: string) => call<{ version: number; text: string; cursors: Cursor[] }>(`/${id}/live`),
   /** This page's changes after [version], and/or where its cursor is. False when the page is behind. */

@@ -9,9 +9,10 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useCrossTo } from "@/components/crossing";
 import { useFileDrop } from "@/components/file-drop";
 import { InkCrest } from "@/components/ink-crest";
-import { AppBloom, BackButton, Choice, cx, EmptyState, InkBlot, InkPortraitFrame, InkWave, InkLoader, Joint, PageHeader, Seal, SearchField, Toast as KataToast, type ToastMessage } from "@kimono/ui";
+import { AppBloom, BackButton, Choice, cx, EmptyState, InkBlot, InkPortraitFrame, InkWave, InkLoader, PageHeader, Seal, SearchField, Toast as KataToast, type ToastMessage } from "@kimono/ui";
 import { Portrait as Face } from "@/components/portrait";
 import { knowPeople, PeopleSearch, usePeopleBook } from "@/components/people-search";
+import { ShareSheet } from "@/components/share-sheet";
 import {
   contentUrl, drive, DriveProblem, extension, hasThumb, isText, kindOf, linkUrl, thumbUrl, readableSize, shared, spaceLinkUrl, upload, when,
   type Crests, type Download, type DriveNode, type Folder, type LinkAccess, type Person, type Role, type ShareInfo, type SharedSpace, type Space, type SpaceDetail,
@@ -768,7 +769,7 @@ function SpaceView({ space, guest = null, room = false, me, folderId, openFile, 
     </FloatingMenu> : null}
 
     {naming && folder ? <NameDialog title="New folder" action="Make it" onClose={() => setNaming(false)} onSave={async (folderName) => { await drive.createFolder(folder.folder.id, folderName); setNaming(false); await load(); }} /> : null}
-    {sharing && me ? <ShareDialog node={sharing} me={me} people={people} canEdit={editable(sharing)} onClose={(changed) => { setSharing(null); if (changed) void load(); }} /> : null}
+    {sharing && me ? <ShareDialog node={sharing} me={me} canEdit={editable(sharing)} onClose={(changed) => { setSharing(null); if (changed) void load(); }} /> : null}
     {moving ? <MoveDialog space={space} nodes={moving} onClose={() => setMoving(null)} onMove={async (target) => {
       const nodes = moving;
       setMoving(null);
@@ -1018,18 +1019,17 @@ function NameDialog({ title, action, initial = "", onClose, onSave }: { title: s
 }
 
 /**
- * Sharing a folder or file with people outside its space, like a document:
- * each an editor or a viewer on a joint switch, taken off with ×, every
- * change applied as it is made. Viewers see who has it, and no switches.
+ * Sharing a folder or file with people outside its space, in the sheet every app
+ * shares with (components/share-sheet): each able to view or edit, taken off with
+ * ×, and for a file its link, for anyone to view or edit. Every change applies as
+ * it's made; viewers see who has it, and nothing to change.
  */
-function ShareDialog({ node, me, people, canEdit, onClose }: { node: DriveNode; me: Me; people: Record<string, Person>; canEdit: boolean; onClose: (changed: boolean) => void }) {
+function ShareDialog({ node, me, canEdit, onClose }: { node: DriveNode; me: Me; canEdit: boolean; onClose: (changed: boolean) => void }) {
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
   useEffect(() => { drive.shares(node.id).then(setInfo, (error) => setProblem(problemText(error))); }, [node.id]);
-  const nameOf = (username: string) => people[username.toLowerCase()]?.name ?? username;
-  const isMe = (username: string) => username.toLowerCase() === me.username.toLowerCase();
   const working = (key: string, on: boolean) => setBusy((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
   const change = async (username: string, role: "editor" | "viewer" | null) => {
     setProblem(null); working(username, true);
@@ -1041,34 +1041,25 @@ function ShareDialog({ node, me, people, canEdit, onClose }: { node: DriveNode; 
     } catch (error) { setProblem(problemText(error)); }
     finally { working(username, false); }
   };
-  const taken = [me.username, ...(info?.shares ?? []).map((x) => x.username)];
-  const lead = info && info.space.name && info.space.members > 1 ? `Everyone in ${info.space.name} can see this.` : undefined;
-  const can = (role: string) => role === "editor" ? "Can edit" : "Can view";
-  return <Dialog title={`Share “${node.name}”`} lead={lead} onClose={() => onClose(changed)} footer={<>
-    <span className={cx("left", problem && "bad")} role={problem ? "alert" : undefined}>{problem}</span>
-    <Seal type="button" onClick={() => onClose(changed)}>Done</Seal>
-  </>}>
-    {info === null && !problem ? <SkeletonRows rows={2} /> : null}
-    {info && canEdit ? <div className="dv-share-add">
-      <PeopleSearch className="dv-share-find" autoFocus skip={taken} onPick={(p) => { knowPeople([p]); void change(p.username, "editor"); }} />
-    </div> : null}
-    {info && (info.shares.length || info.inherited.length) ? <ul className="dv-people">
-      {info.shares.map((m) => <li key={m.username} className={cx(!canEdit && "is-in")}>
-        <Portrait person={people[m.username.toLowerCase()]} username={m.username} size={36} />
-        <span className="dv-who"><b>{nameOf(m.username)}{isMe(m.username) ? " (you)" : ""}</b><small>{can(m.role)}</small></span>
-        {busy.has(m.username) ? <InkLoader className="dv-saving" label="Saving" /> : null}
-        {canEdit ? <>
-          <Joint checked={m.role === "editor"} onText="EDIT" offText="VIEW" label={`${nameOf(m.username)} can edit`} disabled={busy.has(m.username)}
-            onChange={(on) => void change(m.username, on ? "editor" : "viewer")} />
-          <button type="button" className="dv-more" aria-label={`Take ${nameOf(m.username)} off`} title="Take off" disabled={busy.has(m.username)} onClick={() => void change(m.username, null)}><Icon name="close" /></button>
-        </> : null}
-      </li>)}
-      {info.inherited.map((m) => <li key={`${m.via.id}-${m.username}`} className="is-in">
-        <Portrait person={people[m.username.toLowerCase()]} username={m.username} size={36} />
-        <span className="dv-who"><b>{nameOf(m.username)}{isMe(m.username) ? " (you)" : ""}</b><small>{can(m.role)} · through {m.via.name}</small></span>
-      </li>)}
-    </ul> : info && !canEdit ? <p className="dv-quiet-text">Only you have it.</p> : null}
-  </Dialog>;
+  const setLink = async (access: "off" | "view" | "edit") => {
+    setProblem(null); working("link", true);
+    try {
+      if (access === "off") { await drive.unlink(node.id); setInfo((now) => now && { ...now, publicLink: null }); }
+      else { const next = await drive.setLink(node.id, access); setInfo((now) => now && { ...now, publicLink: next }); }
+      setChanged(true);
+    } catch (error) { setProblem(problemText(error)); }
+    finally { working("link", false); }
+  };
+  const role = (r: string) => r === "editor" ? "edit" as const : "view" as const;
+  return <ShareSheet name={node.name} me={me.username} loading={info === null && !problem} problem={problem} canChange={canEdit} busy={busy}
+    lead={info && info.space.name && info.space.members > 1 ? `Everyone in ${info.space.name} can see this.` : undefined}
+    people={(info?.shares ?? []).map((m) => ({ username: m.username, access: role(m.role) }))}
+    through={(info?.inherited ?? []).map((m) => ({ username: m.username, access: role(m.role), note: `through ${m.via.name}` }))}
+    onAdd={(p, access) => change(p.username, access === "edit" ? "editor" : "viewer")}
+    onAccess={(username, access) => change(username, access === "edit" ? "editor" : "viewer")}
+    onRemove={(username) => change(username, null)}
+    link={info?.linkable ? { access: info.publicLink?.access ?? "off", url: info.publicLink?.url ?? null, busy: busy.has("link"), onChange: setLink } : null}
+    onClose={() => onClose(changed)} />;
 }
 
 /** Move to…: the space's folders, browsed like the folder view, and "Move here". */

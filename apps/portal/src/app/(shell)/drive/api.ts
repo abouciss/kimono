@@ -43,6 +43,9 @@ export type ShareInfo = {
   inherited: (Share & { via: { id: string; name: string } })[];
   /** Its space, and how many are in it; no name when it was shared with you. */
   space: { id: string; name: string; members: number };
+  /** Whether it can have a link (a file or a notebook), and its link while it's on. */
+  linkable?: boolean;
+  publicLink?: { url: string; access: "view" | "edit" } | null;
 };
 export type Folder = { folder: DriveNode; path: DriveNode[]; children: DriveNode[] };
 export type Person = { username: string; name: string; picture: string | null };
@@ -89,6 +92,8 @@ export const drive = {
   trash: (id: string) => call<unknown>(`/nodes/${id}`, { method: "DELETE" }),
   restore: (id: string) => call<DriveNode>(`/nodes/${id}/restore`, { method: "POST" }),
   link: (id: string) => call<{ url: string }>(`/nodes/${id}/link`, { method: "POST" }).then((r) => r.url),
+  /** Turns the link on (or changes it) to view or, signed in, edit. */
+  setLink: (id: string, access: "view" | "edit") => call<{ url: string; access: "view" | "edit" }>(`/nodes/${id}/link`, json("POST", { access })),
   unlink: (id: string) => call<unknown>(`/nodes/${id}/link`, { method: "DELETE" }),
   trashed: () => call<{ items: DriveNode[] }>("/trash").then((r) => r.items),
   emptyTrash: () => call<unknown>("/trash", { method: "DELETE" }),

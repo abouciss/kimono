@@ -426,7 +426,9 @@ fun SongMenu(player: MusicPlayer, track: Track, go: MusicGo, onDismiss: () -> Un
         RateMarks(player, "track", track.key, modifier = Modifier.padding(horizontal = 12.dp))
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
         InkMenuItem("Play next", { player.playNext(listOf(track)); onDismiss() }, icon = "play")
-        InkMenuItem("Add to queue", { player.addToQueue(listOf(track)); onDismiss() }, icon = "plus")
+        /* Listening together, a tap already queues a song; its menu plays it now instead. */
+        if (player.party != null) InkMenuItem("Play now", { player.playNow(listOf(track)); onDismiss() }, icon = "play")
+        else InkMenuItem("Add to queue", { player.addToQueue(listOf(track)); onDismiss() }, icon = "plus")
         InkMenuItem("Add to playlist", { adding = true }, icon = "list")
         InkMenuItem("More like this", { onDismiss(); go(MusicRoutes.like(track.key)) }, icon = "spark")
         InkMenuItem(keepLabel, { keepDo(); onDismiss() }, icon = keepIcon)

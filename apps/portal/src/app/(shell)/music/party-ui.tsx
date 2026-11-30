@@ -146,6 +146,7 @@ export function PartyProvider({ children }: { children: ReactNode }) {
       play: (list, start) => void pp.send({ type: "replace", keys: list.slice(start).map((t) => t.key) }),
       playNext: (list) => void pp.send({ type: "add", where: "next", keys: list.map((t) => t.key) }).then((ok) => { if (ok) tell(list.length === 1 ? `“${list[0].title}” plays next for everyone` : `${list.length} songs play next`); }),
       addToQueue: (list) => void pp.send({ type: "add", where: "end", keys: list.map((t) => t.key) }).then((ok) => { if (ok) tell(list.length === 1 ? `“${list[0].title}” added for everyone` : `${list.length} songs added`); }),
+      playNow: (list) => void pp.send({ type: "add", where: "now", keys: list.map((t) => t.key) }),
       remove: (i) => void pp.send({ type: "remove", index: i }),
       move: (from, to) => void pp.send({ type: "move", from, to }),
     };

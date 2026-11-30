@@ -74,15 +74,18 @@ data class MusicMe(
 @Serializable data class ArtistPage(val artist: Artist, val top: List<Track> = emptyList(), val albums: List<Album> = emptyList(), val related: List<Artist> = emptyList(), val rating: String? = null)
 @Serializable data class AlbumPage(val album: Album, val rating: String? = null)
 @Serializable data class TrackPage(val track: Track, val rating: String? = null)
-@Serializable data class PlaylistMember(val username: String, val name: String = "", val picture: String? = null, val joined: Boolean = false)
+/** [can]: `edit` changes its songs with you, `view` only listens. */
+@Serializable data class PlaylistMember(val username: String, val name: String = "", val picture: String? = null, val joined: Boolean = false, val can: String = "edit")
 @Serializable
 data class PlaylistPage(
     val id: String, val name: String, val updatedAt: String = "", val tracks: List<Track> = emptyList(), val owner: MusicPerson? = null, val mine: Boolean = true,
     /** owner, member (joined, edits the songs), invited (asked, hasn't answered), listener (a friend's public one). */
     val role: String? = null, val public: Boolean = false, val members: List<PlaylistMember> = emptyList(),
+    /** False for a member who may only listen: no adding, taking out, moving or renaming. */
+    val canEdit: Boolean = true,
 ) {
     val who get() = role ?: if (mine) "owner" else "listener"
-    val edits get() = who == "owner" || who == "member"
+    val edits get() = who == "owner" || (who == "member" && canEdit)
     val joined get() = members.filter { it.joined }
 }
 @Serializable data class SearchResults(val tracks: List<Track> = emptyList(), val albums: List<Album> = emptyList(), val artists: List<Artist> = emptyList(), val genre: GenreFound? = null)
@@ -223,10 +226,12 @@ class Music(val session: Session) {
             }
         }
     }
-    /** A change to a playlist's sharing: `{public}`, `{invite}`, `{drop}`, `{join}`, `{leave}`. Answers the playlist as it is now. */
+    /** A change to a playlist's sharing: `{public}`, `{invite, can}`, `{access, can}`, `{drop}`, `{join}`, `{leave}`. Answers the playlist as it is now. */
     suspend fun changePlaylist(id: String, body: JsonObject): PlaylistPage = send<OnePlaylist>("playlists/${id.encodeURLPathPart()}", HttpMethod.Patch, body).playlist
     suspend fun setPublic(id: String, on: Boolean) = changePlaylist(id, buildJsonObject { put("public", on) })
-    suspend fun invite(id: String, username: String) = changePlaylist(id, buildJsonObject { put("invite", username) })
+    suspend fun invite(id: String, username: String, can: String = "edit") = changePlaylist(id, buildJsonObject { put("invite", username); put("can", can) })
+    /** What someone on it may do: `edit` or `view`. */
+    suspend fun access(id: String, username: String, can: String) = changePlaylist(id, buildJsonObject { put("access", username); put("can", can) })
     suspend fun drop(id: String, username: String) = changePlaylist(id, buildJsonObject { put("drop", username) })
     suspend fun join(id: String) = changePlaylist(id, buildJsonObject { put("join", true) })
     suspend fun leave(id: String) { session.call("$BASE/playlists/${id.encodeURLPathPart()}", HttpMethod.Patch) { contentType(ContentType.Application.Json); setBody(buildJsonObject { put("leave", true) }.toString()) } }

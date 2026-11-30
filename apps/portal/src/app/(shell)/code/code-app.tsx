@@ -8,7 +8,8 @@ import { cardOf, cardWords } from "@/lib/code/progress-card";
 import { kimonoCommand } from "@/lib/code/kimono-commands";
 import { Crossing, useCrossTo } from "@/components/crossing";
 import { Scroller } from "@/components/scroller";
-import { knowPeople, PeopleSearch, usePeopleBook } from "@/components/people-search";
+import { usePeopleBook } from "@/components/people-search";
+import { ShareSheet } from "@/components/share-sheet";
 import { filesIn, useFileDrop } from "@/components/file-drop";
 import { FileOverlay, FilePreview, FileThumb, previewable, TypeMark } from "@/components/file-preview/file-preview";
 import { extensionLabel, lowerExtension, pictureExtensions, previewKind } from "@/components/file-preview/kinds";
@@ -2767,52 +2768,20 @@ function ShareButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className="cd-linkbutton cd-share-open" onClick={onClick}><Icon name="people" />Share</button>;
 }
 
-/** Copies [url], saying so on the button for a moment. */
-function useCopy() {
-  const [copied, setCopied] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  /* Where the clipboard is refused, the link is shown instead, to copy by hand. */
-  const copy = (url: string) => navigator.clipboard.writeText(url).then(() => { setProblem(null); setCopied(true); setTimeout(() => setCopied(false), 1600); }, () => setProblem(url));
-  return { copied, problem, copy };
-}
-
-/** Finding someone to share with (the shared search): everyone but the owner and who's in already. */
-function PeopleFinder({ owner, taken, onPick }: { owner: string; taken: Set<string>; onPick: (person: Person) => void }) {
-  const skip = useMemo(() => [owner, ...taken], [owner, taken]);
-  return <PeopleSearch className="cd-share-find" skip={skip} onPick={(p) => { knowPeople([p]); onPick(p); }} />;
-}
-
-/** One person it's shared with: who, and (when given) what they may do. */
-function SharePerson({ username, note, children }: { username: string; note?: string; children?: React.ReactNode }) {
-  const person = usePerson(username);
-  return <li className="cd-share-person">
-    <Face username={username} size={36} />
-    <span className="cd-share-who"><b>{person.name}</b><small>{note ?? `@${username}`}</small></span>
-    {children}
-  </li>;
-}
-
-/** A dialog of the share kind: the page's own, in the top layer, closing on its backdrop. */
-function ShareDialog({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer: React.ReactNode }) {
-  const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => { box.current?.showModal(); }, []);
-  return <dialog ref={box} className="cd-share" aria-labelledby="cd-share-title" onClose={onClose} onClick={(event) => { if (event.target === box.current) box.current?.close(); }}>
-    <header><h2 id="cd-share-title">Share &ldquo;{title}&rdquo;</h2></header>
-    <div className="cd-share-body">{children}</div>
-    <footer>{footer}<span className="cd-grow" /><Seal type="button" compact onClick={() => box.current?.close()}>Done</Seal></footer>
-  </dialog>;
-}
-
-const generalWords = { off: "Only people invited", read: "Anyone with the link can view", edit: "Anyone with the link can view, people signed in can write" } as const;
 /* With public links switched off, a link opens only for people signed in to this Kimono. */
-const signedInWords = { off: "Only people invited", read: "People in this Kimono with the link can view", edit: "People in this Kimono with the link can write" } as const;
+const signedInLink = {
+  view: { label: "People in this Kimono with the link can view", detail: "Once they sign in" },
+  edit: { label: "People in this Kimono with the link can write", detail: "Once they sign in" },
+} as const;
+/* In a chat, editing is writing in it. */
+const chatWords = { edit: "Can write" } as const;
+const chatLink = { edit: { label: "Anyone with the link can write", detail: "Anyone can view; people signed in write" } } as const;
 
 function ShareChat({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
   const { me } = useContext(ViewerContext);
   const owner = workspace.owner ?? me ?? "";
   const [sharing, setSharing] = useState<ChatSharing | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const { copied, problem: copyProblem, copy } = useCopy();
   /* Each change shows at once; only the newest answer is kept, so a slow earlier one can't put the old choice back. */
   const asked = useRef(0);
   useEffect(() => { const n = ++asked.current; code.sharing(workspace.id).then((next) => { if (n === asked.current) setSharing(next); }, (error) => setProblem(problemText(error))); }, [workspace.id]);
@@ -2823,39 +2792,23 @@ function ShareChat({ workspace, onClose }: { workspace: Workspace; onClose: () =
     if (guess) setSharing((now) => now && guess(now));
     work.then((next) => { if (n === asked.current) setSharing(next); }, (error) => { if (n === asked.current) { setSharing(before); setProblem(problemText(error)); } });
   };
-  const taken = new Set(sharing?.people.map((p) => p.username.toLowerCase()) ?? []);
   const writers = Boolean(sharing && (sharing.people.some((p) => p.access === "edit") || sharing.link?.access === "edit"));
-  const general = sharing?.link?.access ?? "off";
-  /* With the link off, the address still opens it for the people invited. */
-  const url = sharing?.link ? chatLinkUrl(sharing.link.token) : `${window.location.origin}${codeHref({ w: workspace.id })}`;
-  return <ShareDialog title={workspace.title} onClose={onClose}
-    footer={<>
-      {problem ? <span className="cd-problem" role="alert">{problem}</span> : copyProblem ? <input className="cd-share-url" readOnly value={copyProblem} aria-label="Link" onFocus={(event) => event.target.select()} /> : null}
-      <Seal type="button" compact tone="quiet" disabled={!sharing} onClick={() => void copy(url)}><Icon name={copied ? "check" : "link"} />{copied ? "Copied" : "Copy link"}</Seal>
-    </>}>
-    {sharing === null && !problem ? <SkeletonRows rows={2} mark={false} /> : sharing ? <>
-      <PeopleFinder owner={owner} taken={taken} onPick={(p) => change(code.shareWith(workspace.id, p.username, "read"))} />
-      <ul className="cd-share-people">
-        <SharePerson username={owner} note="Owner" />
-        {sharing.people.map((p) => <SharePerson key={p.username} username={p.username}>
-          <Choice compact aria-label={`What ${p.username} can do`} className="cd-share-can" value={p.access}
-            options={[{ value: "read", label: "Can view" }, { value: "edit", label: "Can write" }]}
-            onChange={(next) => change(code.shareWith(workspace.id, p.username, next as "read" | "edit"),
-              (now) => ({ ...now, people: now.people.map((q) => q.username === p.username ? { ...q, access: next as "read" | "edit" } : q) }))} />
-          <button type="button" className="cd-roundbutton" aria-label={`Remove ${p.username}`} title="Remove" onClick={() => change(code.shareWith(workspace.id, p.username, null))}><Icon name="close" /></button>
-        </SharePerson>)}
-      </ul>
-      <h3 className="cd-share-sub">General access</h3>
-      <div className="cd-share-general">
-        <InkBlot className={cx("cd-share-mark", general !== "off" && "is-open")} tint={general === "off" ? inkTint.quiet : inkTint.suo} seed="share"><Icon name={general === "off" ? "lock" : "link"} /></InkBlot>
-        <Choice aria-label="General access" className="cd-share-link" value={general}
-          options={(["off", "read", "edit"] as const).map((v) => ({ value: v, label: (sharing.publicLinks === false ? signedInWords : generalWords)[v] }))}
-          onChange={(next) => change(code.setLink(workspace.id, next === "off" ? null : next as "read" | "edit"),
-            (now) => ({ ...now, link: next === "off" ? null : { token: now.link?.token ?? "", access: next as "read" | "edit" } }))} />
-      </div>
-      {writers ? <p className="cd-share-note">People who can write send messages as themselves, but it works with your files and apps.</p> : null}
-    </> : null}
-  </ShareDialog>;
+  const access = (a: "read" | "edit") => a === "edit" ? "edit" as const : "view" as const;
+  const share = (username: string, next: "view" | "edit" | null) => change(code.shareWith(workspace.id, username, next === null ? null : next === "edit" ? "edit" : "read"),
+    next === null ? undefined : (now) => ({ ...now, people: now.people.map((q) => q.username === username ? { ...q, access: next === "edit" ? "edit" : "read" } : q) }));
+  return <ShareSheet name={workspace.title} me={me ?? ""} owner={owner} loading={sharing === null && !problem} problem={problem} canChange start="view" words={chatWords}
+    people={(sharing?.people ?? []).map((p) => ({ username: p.username, access: access(p.access) }))}
+    lead={writers ? "People who can write send messages as themselves, but it works with your files and apps." : undefined}
+    onAdd={(p, next) => share(p.username, next)} onAccess={(u, next) => share(u, next)} onRemove={(u) => share(u, null)}
+    link={sharing ? {
+      access: sharing.link ? access(sharing.link.access) : "off",
+      /* With the link off, the address still opens it for the people invited. */
+      url: sharing.link ? chatLinkUrl(sharing.link.token) : `${window.location.origin}${codeHref({ w: workspace.id })}`,
+      words: sharing.publicLinks === false ? signedInLink : chatLink,
+      onChange: (next) => change(code.setLink(workspace.id, next === "off" ? null : next === "edit" ? "edit" : "read"),
+        (now) => ({ ...now, link: next === "off" ? null : { token: now.link?.token ?? "", access: next === "edit" ? "edit" : "read" } })),
+    } : null}
+    onClose={onClose} />;
 }
 
 function ShareArtifact({ workspaceId, name, title, onClose }: { workspaceId: string; name: string; title: string; onClose: () => void }) {
@@ -2863,7 +2816,6 @@ function ShareArtifact({ workspaceId, name, title, onClose }: { workspaceId: str
   const owner = me ?? "";
   const [sharing, setSharing] = useState<ArtifactSharing | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const { copied, problem: copyProblem, copy } = useCopy();
   const asked = useRef(0);
   useEffect(() => { const n = ++asked.current; code.artifactSharing(workspaceId, name).then((next) => { if (n === asked.current) setSharing(next); }, (error) => setProblem(problemText(error))); }, [workspaceId, name]);
   const change = (work: Promise<ArtifactSharing>, guess?: (now: ArtifactSharing) => ArtifactSharing) => {
@@ -2873,35 +2825,19 @@ function ShareArtifact({ workspaceId, name, title, onClose }: { workspaceId: str
     if (guess) setSharing((now) => now && guess(now));
     return work.then((next) => { if (n === asked.current) setSharing(next); return next; }, (error) => { if (n === asked.current) { setSharing(before); setProblem(problemText(error)); } return null; });
   };
-  const on = new Set(sharing?.people.map((u) => u.toLowerCase()) ?? []);
-  /* The link exists once it's first shared; copying before that makes it, for the people it's shared with. */
-  const copyLink = async () => {
-    const token = sharing?.token ?? (await change(code.setArtifactPublic(workspaceId, name, sharing?.public ?? false)))?.token;
-    if (token) await copy(artifactLinkUrl(token));
-  };
-  return <ShareDialog title={title} onClose={onClose}
-    footer={<>
-      {problem ? <span className="cd-problem" role="alert">{problem}</span> : copyProblem ? <input className="cd-share-url" readOnly value={copyProblem} aria-label="Link" onFocus={(event) => event.target.select()} /> : null}
-      <Seal type="button" compact tone="quiet" disabled={!sharing} onClick={() => void copyLink()}><Icon name={copied ? "check" : "link"} />{copied ? "Copied" : "Copy link"}</Seal>
-    </>}>
-    {sharing === null && !problem ? <SkeletonRows rows={2} mark={false} /> : sharing ? <>
-      <PeopleFinder owner={owner} taken={on} onPick={(p) => void change(code.shareArtifact(workspaceId, name, p.username, true))} />
-      <ul className="cd-share-people">
-        <SharePerson username={owner} note="Owner" />
-        {sharing.people.map((username) => <SharePerson key={username} username={username} note="Can view">
-          <button type="button" className="cd-roundbutton" aria-label={`Remove ${username}`} title="Remove" onClick={() => void change(code.shareArtifact(workspaceId, name, username, false))}><Icon name="close" /></button>
-        </SharePerson>)}
-      </ul>
-      {/* Public links switched off: no making it public (one made public before can still be closed). */}
-      {sharing.publicLinks === false && !sharing.public ? null : <><h3 className="cd-share-sub">General access</h3>
-      <div className="cd-share-general">
-        <InkBlot className={cx("cd-share-mark", sharing.public && "is-open")} tint={sharing.public ? inkTint.suo : inkTint.quiet} seed="share"><Icon name={sharing.public ? "link" : "lock"} /></InkBlot>
-        <Choice aria-label="General access" className="cd-share-link" value={sharing.public ? "public" : "people"}
-          options={[{ value: "people", label: "Only people it\u2019s shared with" }, { value: "public", label: "Anyone with the link can view" }]}
-          onChange={(next) => void change(code.setArtifactPublic(workspaceId, name, next === "public"), (now) => ({ ...now, public: next === "public" }))} />
-      </div></>}
-    </> : null}
-  </ShareDialog>;
+  /* An artifact is only ever viewed: the people it's shared with, or anyone once it's public. Public links switched off: no making it public (one made public before can still be closed). */
+  const offers: ("off" | "view")[] = sharing?.publicLinks === false && !sharing.public ? ["off"] : ["off", "view"];
+  return <ShareSheet name={title} me={owner} owner={owner} loading={sharing === null && !problem} problem={problem} canChange fixedAccess="view"
+    people={(sharing?.people ?? []).map((username) => ({ username, access: "view" as const }))}
+    onAdd={(p) => void change(code.shareArtifact(workspaceId, name, p.username, true))} onAccess={() => {}}
+    onRemove={(username) => void change(code.shareArtifact(workspaceId, name, username, false))}
+    link={sharing ? {
+      access: sharing.public ? "view" : "off", offers,
+      url: sharing.token ? artifactLinkUrl(sharing.token) : null,
+      words: { off: { label: "Only people it\u2019s shared with", detail: "No one else can open it" } },
+      onChange: (next) => void change(code.setArtifactPublic(workspaceId, name, next === "view"), (now) => ({ ...now, public: next === "view" })),
+    } : null}
+    onClose={onClose} />;
 }
 
 /* ── artifacts (docs/kimono-ai.md, "Artifacts") ──

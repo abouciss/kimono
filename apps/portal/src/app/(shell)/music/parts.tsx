@@ -178,7 +178,8 @@ export function MenuRates({ t }: { t: Track }) {
 function trackItems(t: Track, p: ReturnType<typeof usePlayer>, extra: Item[] = []): Item[] {
   return [
     { label: "Play next", icon: "next", run: () => p.playNext([t]) },
-    { label: "Add to queue", icon: "queue", run: () => p.addToQueue([t]) },
+    /* Listening together, a tap already queues a song; its menu plays it now instead. */
+    p.inParty ? { label: "Play now", icon: "play", run: () => p.playNow([t]) } : { label: "Add to queue", icon: "queue", run: () => p.addToQueue([t]) },
     { label: "Add to playlist", icon: "playlistAdd", sub: playlistItems([t.key], p.say), divide: true },
     { label: "Song radio", icon: "radio", run: () => { musicApi.radio(t.key, []).then(({ tracks }) => p.play([t, ...tracks], 0, { kind: "radio", id: t.key, title: `Like ${t.title}` })).catch(() => p.say("No radio for that one right now.")); } },
     { label: "Go to song", icon: "note", href: hrefOf.song(t.key), divide: true },
@@ -200,8 +201,9 @@ export function ArtistLinks({ artists }: { artists: Track["artists"] }) {
 }
 
 /**
- * Songs as rows. Clicking one plays the list from there; the number becomes a
- * play mark on hover, and the song playing now says so in the accent.
+ * Songs as rows. Clicking one plays the list from there (listening together, adds
+ * it to the party's queue); the number becomes a play mark on hover, and the
+ * song playing now says so in the accent.
  */
 export function Songs({ tracks, source, numbered = false, art = true, album = true, rowExtra, className }: {
   tracks: Track[];
@@ -220,12 +222,13 @@ export function Songs({ tracks, source, numbered = false, art = true, album = tr
       /* The song playing is marked wherever it's listed; pressing it there pauses it rather than starting it over. */
       const now = p.current?.key === t.key;
       const loved = p.ratingOf("track", t.key) === "love";
-      return <li key={`${t.key}-${i}`} className={cx("km-song", now && "km-now")} onDoubleClick={() => p.play(tracks, i, source)}>
-        <button type="button" className="km-song-play" aria-label={now && p.playing ? `Pause ${t.title}` : `Play ${t.title}`}
-          onClick={() => (now ? p.toggle() : p.play(tracks, i, source))}>
+      const queues = p.inParty && !now;
+      return <li key={`${t.key}-${i}`} className={cx("km-song", now && "km-now")} onDoubleClick={() => { if (!p.inParty) p.play(tracks, i, source); }}>
+        <button type="button" className="km-song-play" aria-label={now && p.playing ? `Pause ${t.title}` : queues ? `Add ${t.title} to the queue` : `Play ${t.title}`}
+          onClick={() => (now ? p.toggle() : p.pick(tracks, i, source))}>
           {numbered ? <span className="km-song-n">{now && p.playing ? <Bars /> : i + 1}</span> : null}
           {art ? <Cover src={t.album?.cover} size={44} className="km-song-art" /> : null}
-          <Icon name={now && p.playing ? "pause" : "play"} className="km-song-mark" />
+          <Icon name={now && p.playing ? "pause" : queues ? "queue" : "play"} className="km-song-mark" />
         </button>
         <div className="km-song-name">
           <span className="km-song-title">{t.title}{t.explicit ? <abbr className="km-explicit" title="Explicit">E</abbr> : null}</span>

@@ -156,11 +156,17 @@ internal fun ChatShareSheet(code: Code, platform: Platform, w: CodeWorkspace, on
         scope.launch { try { sharing = work() } catch (p: KimonoProblem) { sharing = before; problem = p.message } }
     }
     val owner = w.owner.ifEmpty { code.me ?: "" }
+    /* What the next person invited may do. */
+    var adding by remember { mutableStateOf("read") }
     ShareSheet(w.title, onDismiss) {
         val s = sharing
         if (s == null) { if (problem == null) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { InkLoader() } }
         else {
-            PeopleSearch(code.people, skip = s.people.map { it.username }.toSet() + owner, onPick = { p -> change({ it.copy(people = it.people + ChatInvite(p.username, "read")) }) { code.shareChat(w.id, p.username, "read") } })
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Add people", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                JointSwitch(listOf("read" to "View", "edit" to "Write"), adding) { adding = it }
+            }
+            PeopleSearch(code.people, skip = s.people.map { it.username }.toSet() + owner, onPick = { p -> val access = adding; change({ it.copy(people = it.people + ChatInvite(p.username, access)) }) { code.shareChat(w.id, p.username, access) } })
             Column {
                 PersonRow(people[owner.lowercase()], owner, "Owner")
                 s.people.forEach { invite ->

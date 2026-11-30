@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS connections (username TEXT NOT NULL, service TEXT NOT
   /* Public: friends see it on your profile and can play it. Private (the default): you and whoever you've shared it with. */
   const columns = (db.prepare("PRAGMA table_info(playlists)").all() as { name: string }[]).map((c) => c.name);
   if (!columns.includes("public")) db.exec("ALTER TABLE playlists ADD COLUMN public INTEGER NOT NULL DEFAULT 0");
+  /* What someone it's shared with may do: change its songs ("edit", as everyone could before) or only play it ("view"). */
+  const memberColumns = (db.prepare("PRAGMA table_info(playlist_members)").all() as { name: string }[]).map((c) => c.name);
+  if (!memberColumns.includes("can")) db.exec("ALTER TABLE playlist_members ADD COLUMN can TEXT NOT NULL DEFAULT 'edit'");
 }
 
 export function musicDb(): DatabaseSync {
@@ -455,7 +458,11 @@ export async function liked(username: string): Promise<Track[]> {
 type PlaylistRow = { id: string; username: string; name: string; updated_at: number; public: number };
 const rowOf = (id: string) => musicDb().prepare("SELECT id, username, name, updated_at, public FROM playlists WHERE id = ?").get(id) as PlaylistRow | undefined;
 const memberOf = (id: string, username: string) =>
-  musicDb().prepare("SELECT joined, invited_by FROM playlist_members WHERE playlist = ? AND username = ?").get(id, user(username)) as { joined: number; invited_by: string } | undefined;
+  musicDb().prepare("SELECT joined, invited_by, can FROM playlist_members WHERE playlist = ? AND username = ?").get(id, user(username)) as { joined: number; invited_by: string; can: PlaylistCan } | undefined;
+
+/** What someone a playlist is shared with may do: change its songs, or only play it. */
+export type PlaylistCan = "edit" | "view";
+export const isPlaylistCan = (v: unknown): v is PlaylistCan => v === "edit" || v === "view";
 
 /** Yours alone: renaming, deleting, sharing. */
 function ownPlaylist(username: string, id: string) {
@@ -464,17 +471,20 @@ function ownPlaylist(username: string, id: string) {
   return row;
 }
 
-/** Yours, or one you've joined: its songs are yours to change too. */
+/** Yours, or one you've joined to edit: its songs are yours to change too. */
 function editablePlaylist(username: string, id: string) {
   const row = rowOf(id);
-  if (!row || (row.username !== user(username) && !memberOf(id, username)?.joined)) throw new MusicProblem("No such playlist.", 404);
+  if (row?.username === user(username)) return row;
+  const me = row ? memberOf(id, username) : undefined;
+  if (!row || !me?.joined) throw new MusicProblem("No such playlist.", 404);
+  if (me.can !== "edit") throw new MusicProblem("You can play this playlist, not change it.", 403);
   return row;
 }
 
 /** Who a playlist is shared with: who's in, and who's been asked. */
 export function membersOf(id: string) {
-  return (musicDb().prepare("SELECT username, joined, invited_by FROM playlist_members WHERE playlist = ? ORDER BY at").all(id) as { username: string; joined: number; invited_by: string }[])
-    .map((m) => ({ username: m.username, joined: m.joined === 1, invitedBy: m.invited_by }));
+  return (musicDb().prepare("SELECT username, joined, invited_by, can FROM playlist_members WHERE playlist = ? ORDER BY at").all(id) as { username: string; joined: number; invited_by: string; can: PlaylistCan }[])
+    .map((m) => ({ username: m.username, joined: m.joined === 1, invitedBy: m.invited_by, can: m.can === "view" ? "view" as const : "edit" as const }));
 }
 
 function summary(p: PlaylistRow, viewer: string): Playlist {
@@ -489,6 +499,7 @@ function summary(p: PlaylistRow, viewer: string): Playlist {
     public: p.public === 1, shared: members.filter((m) => m.joined).length,
     ...(p.username !== user(viewer) ? { owner: p.username } : {}),
     ...(me && !me.joined ? { invited: true } : {}),
+    ...(me?.can === "view" ? { can: "view" as const } : {}),
   };
 }
 
@@ -519,6 +530,8 @@ export function playlistView(p: PlaylistRow, viewer: string) {
     public: p.public === 1, ownerName: p.username, members: membersOf(p.id),
     /* What this viewer may do with it. */
     role: p.username === user(viewer) ? "owner" as const : me?.joined ? "member" as const : me ? "invited" as const : "listener" as const,
+    /* Whether this viewer may change its songs. */
+    canEdit: p.username === user(viewer) || Boolean(me?.joined && me.can === "edit"),
   };
 }
 export const playlistRow = rowOf;
@@ -530,12 +543,22 @@ export function setPlaylistPublic(username: string, id: string, shown: boolean) 
   return playlist(username, id);
 }
 
-/** Asks a friend in: once they join, they add, remove and move songs too. The caller checks they're friends. */
-export function invitePlaylist(username: string, id: string, friend: string, now = Date.now()) {
+/** Asks a friend in, to change its songs too ("edit") or only to play it ("view"); asked again, what they may do changes. The caller checks they're friends. */
+export function invitePlaylist(username: string, id: string, friend: string, can: PlaylistCan = "edit", now = Date.now()) {
   const row = ownPlaylist(username, id);
   if (user(friend) === row.username) throw new MusicProblem("It's already yours.", 400);
-  if (membersOf(id).length >= 20) throw new MusicProblem("Up to 20 people on one playlist.", 400);
-  musicDb().prepare("INSERT OR IGNORE INTO playlist_members (playlist, username, invited_by, joined, at) VALUES (?, ?, ?, 0, ?)").run(id, user(friend), row.username, now);
+  const known = memberOf(id, friend);
+  if (!known && membersOf(id).length >= 20) throw new MusicProblem("Up to 20 people on one playlist.", 400);
+  if (known) musicDb().prepare("UPDATE playlist_members SET can = ? WHERE playlist = ? AND username = ?").run(can, id, user(friend));
+  else musicDb().prepare("INSERT INTO playlist_members (playlist, username, invited_by, joined, at, can) VALUES (?, ?, ?, 0, ?, ?)").run(id, user(friend), row.username, now, can);
+  return playlist(username, id);
+}
+
+/** The owner changes what someone already on it may do. */
+export function setPlaylistAccess(username: string, id: string, friend: string, can: PlaylistCan) {
+  ownPlaylist(username, id);
+  if (!memberOf(id, friend)) throw new MusicProblem("They aren't on this playlist.", 404);
+  musicDb().prepare("UPDATE playlist_members SET can = ? WHERE playlist = ? AND username = ?").run(can, id, user(friend));
   return playlist(username, id);
 }
 

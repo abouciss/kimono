@@ -279,6 +279,15 @@ export function migrate(db: DatabaseSync) {
       COMMIT;
     `);
   }
+  if (version < 11) {
+    /* What a link lets people do: read ("view"), or, signed in, edit ("edit": opening it shares it with them as an editor). */
+    db.exec(`
+      BEGIN;
+      ALTER TABLE links ADD COLUMN access TEXT NOT NULL DEFAULT 'view' CHECK (access IN ('view', 'edit'));
+      INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', '11');
+      COMMIT;
+    `);
+  }
 }
 
 /* ── the change log ── */
@@ -805,15 +814,47 @@ function purge(db: DatabaseSync, roots: { id: string }[]): string[] {
 
 /* ── public links ── */
 
-/** Makes (or returns) the public link for a file. Folders aren't shared by link. */
-export function linkFile(db: DatabaseSync, id: string, username: string, now = Date.now()): string {
+export type NodeLinkAccess = "view" | "edit";
+
+/** Makes (or returns) the public link for a file, setting what it lets people do when `access` is given. Folders aren't shared by link. */
+export function linkFile(db: DatabaseSync, id: string, username: string, access?: NodeLinkAccess, now = Date.now()): string {
   const node = nodeFor(db, id, username, "editor");
   if (node.kind !== "file" && node.purpose !== "notebook") throw new DriveProblem("Only files and notebooks can have a public link.");
-  if (node.link) return node.link;
+  if (access !== undefined && access !== "view" && access !== "edit") throw new DriveProblem("A link lets people view or edit.");
+  if (node.link) {
+    if (access) db.prepare("UPDATE links SET access = ? WHERE token = ?").run(access, node.link);
+    return node.link;
+  }
   const token = newId(9);
-  db.prepare("INSERT INTO links (token, node_id, created_by, created_at) VALUES (?, ?, ?, ?)").run(token, id, username.toLowerCase(), now);
+  db.prepare("INSERT INTO links (token, node_id, created_by, created_at, access) VALUES (?, ?, ?, ?, ?)").run(token, id, username.toLowerCase(), now, access ?? "view");
   touch(db, id, node.spaceId, now);
   return token;
+}
+
+/** What a node's live link lets people do, if it has one. */
+export function linkAccessOf(db: DatabaseSync, id: string): NodeLinkAccess | null {
+  const row = db.prepare("SELECT access FROM links WHERE node_id = ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1").get(id) as { access: NodeLinkAccess } | undefined;
+  return row?.access ?? null;
+}
+
+/**
+ * Someone signed in opening an edit link: it's shared with them as an editor (by whoever
+ * made the link), unless they have it already. Answers what it opens, or null for a
+ * link that doesn't work or only lets people view.
+ */
+export function joinByLink(db: DatabaseSync, token: string, username: string, now = Date.now()): { id: string; kind: "folder" | "file"; name: string } | null {
+  const row = db.prepare(`SELECT n.id, n.kind, n.name, n.space_id, l.created_by, l.access FROM links l JOIN nodes n ON n.id = l.node_id
+    WHERE l.token = ? AND l.revoked_at IS NULL AND n.trashed_at IS NULL`).get(token) as { id: string; kind: "folder" | "file"; name: string; space_id: string; created_by: string; access: NodeLinkAccess } | undefined;
+  if (!row || row.access !== "edit" || inTrash(db, row.id)) return null;
+  const who = username.toLowerCase();
+  const had = roleOn(db, row.id, who);
+  /* Someone without it, or who only views it through a share, edits it now; a space's own members keep their place. */
+  if (!had || (had === "viewer" && !roleIn(db, row.space_id, who))) {
+    db.prepare("INSERT INTO shares (node_id, username, role, added_by, added_at) VALUES (?, ?, 'editor', ?, ?) ON CONFLICT (node_id, username) DO UPDATE SET role = 'editor'").run(row.id, who, row.created_by, now);
+    db.prepare("UPDATE nodes SET version = version + 1 WHERE id = ?").run(row.id);
+    db.prepare("INSERT INTO changes (node_id, username, at) VALUES (?, ?, ?)").run(row.id, who, now);
+  }
+  return { id: row.id, kind: row.kind, name: row.name };
 }
 
 export function unlinkFile(db: DatabaseSync, id: string, username: string, now = Date.now()) {

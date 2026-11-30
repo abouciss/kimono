@@ -174,7 +174,7 @@ export async function playlistFor(viewer: string, id: string) {
   if (view.role === "listener" && !(row.public === 1 && await sees(viewer, row.username, "playlists"))) throw new MusicProblem("No such playlist.", 404);
   const { people, personIn } = await import("../friends");
   const everyone = await people();
-  return { ...view, owner: personIn(everyone, row.username), members: view.members.map((m) => ({ ...personIn(everyone, m.username), joined: m.joined })), mine: view.role === "owner" || view.role === "member" };
+  return { ...view, owner: personIn(everyone, row.username), members: view.members.map((m) => ({ ...personIn(everyone, m.username), joined: m.joined, can: m.can })), mine: view.role === "owner" || view.role === "member" };
 }
 
 /** A friend's playlists, as their profile and their Music page show them. */

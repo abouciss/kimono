@@ -1,0 +1,8 @@
+/* 共 Adding someone: the search, and at its end what they'll be able to do. */
+.share-find.share-find { display: flex; align-items: flex-start; gap: var(--k-space-2); }
+.share-find > .people-search { flex: 1; min-width: 0; }
+.share-find .k-search { width: 100%; max-width: none; }
+/* The same height and corners as the search field beside it, so the two read as one row. */
+.share-find > .share-find-can { flex: none; }
+.share-find > .share-find-can.k-choice.is-compact .k-choice-button, .share-general-can.k-choice.is-compact .k-choice-button { height: var(--k-control); min-height: var(--k-control); padding: 0 12px 0 16px; border-radius: var(--k-r-m); }
+.share-access { flex: none; }
