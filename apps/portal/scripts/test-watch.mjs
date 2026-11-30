@@ -1702,3 +1702,22 @@ test("scrubber pictures: made once for a debrid copy, kept on disk, and never fo
   assert.equal(trickplay.sheetPath(dir, ok, '../1.jpg', known), null);
   assert.equal(trickplay.sheetPath(dir, '../x', '0.jpg', known), null);
 });
+
+test('a remake of the same name is told apart by the year its release names', () => {
+  const r = (title, filename) => releases.parseRelease({ url: 'https://x/1', title, filename });
+  const berserk97 = { name: 'Berserk', from: 1997, to: 1997 };
+  const other = (x, t = berserk97) => releases.namesOtherYear(x, t);
+  assert.equal(other(r('Berserk.2016.S01E02.1080p.WEB.x264', 'Berserk.2016.S01E02.1080p.WEB.x264.mkv')), true);
+  assert.equal(other(r('[SAD] Berserk (1997) | Kenpuu Denki Berserk [BD 1080p AVC]', '[SAD] Berserk (1997) - 02 [2F419E61].mkv')), false);
+  assert.equal(other(r('Berserk (1997-10-07 to 1998-03-31) English 960x720', "Berserk ep02 'Band of the Hawk'.mp4")), false);
+  /* A pack of both keeps, a name with no year keeps, resolutions and hashes aren't years. */
+  assert.equal(other(r('[NoobSubs] Berserk 1997 2016-2017 Golden Age Arc', 'Berserk 02.mkv')), false);
+  assert.equal(other(r('[Erai-raws] Kenpuu Denki Berserk - 01 ~ 25 [1920x1080]', 'Kenpuu Denki Berserk - 02 [20199E61].mkv')), false);
+  assert.deepEqual(releases.namedYears('Berserk 1920x1080 2000kbps [A2019B3C] (2016)'), [2016]);
+  /* The other way round, and a year in the title's own name. */
+  assert.equal(other(r('[SAD] Berserk (1997)', 'Berserk (1997) - 02.mkv'), { name: 'Berserk', from: 2016, to: 2017 }), true);
+  assert.equal(other(r('Blade.Runner.2049.2017.2160p', 'Blade.Runner.2049.2017.2160p.mkv'), { name: 'Blade Runner 2049', from: 2017, to: 2017 }), false);
+  assert.equal(other(r('Dune.1984.1080p.BluRay', 'Dune.1984.1080p.BluRay.mkv'), { name: 'Dune', from: 2021, to: 2021 }), true);
+  /* Releases kept from before carry no years. */
+  assert.equal(other({}), false);
+});

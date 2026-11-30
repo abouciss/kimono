@@ -47,6 +47,8 @@ export type Release = {
   junk: boolean;
   /** Not the film's own framing: cropped to fill a screen ("pan and scan", "16x9 crop"), opened up past it ("open matte"), or stretched. "4x3" and "fullscreen" are left alone: older TV and anime are 4:3 as made. */
   reframed: boolean;
+  /** Years its name gives ("Berserk (1997)", "Berserk.2016.S01E02"): which show of that name it is. Missing on releases kept from before. */
+  years?: number[];
 };
 
 export type Device = {
@@ -144,8 +146,29 @@ export function parseRelease(input: { url: string; name?: string; title?: string
   return {
     url: input.url, name: (input.name || "").trim(), filename, height, source, codec, tenBit: has(t, /\b10 ?bit\b/) || hdr.length > 0,
     hdr, dvProfile, audio, atmos: has(t, /\batmos\b/), channels, languages, subtitles, mbps, bytes, cached, service, junk,
+    years: namedYears([input.title, input.description, filename].filter(Boolean).join(" \n ")),
     reframed: has(t, /\b(pan ?(and|&|n) ?scan|p ?& ?s|open ?matte|stretch(ed)?|zoomed|(16 ?(x|:) ?9|wide ?screen) ?(crop|cropped|edit))\b/) || has(t, /\bcropped\b.{0,12}\b(16 ?(x|:) ?9|wide ?screen)\b/),
   };
+}
+
+/** Years written in a name, 1900 to 2099, as words of their own: not a resolution (1920x1080), a size (2000kbps) or inside a hash. */
+export function namedYears(text: string): number[] {
+  return [...new Set([...text.matchAll(/(?<![\da-z])(19\d\d|20\d\d)(?![\da-z])/gi)].map((m) => Number(m[1])))];
+}
+
+/**
+ * Whether a release is plainly another title of the same name: it gives
+ * years and none falls in this one's run. Berserk (1997) and Berserk (2016)
+ * both have an S01E02; only the year tells them apart. Years in the title's
+ * own name ("Blade Runner 2049") don't count, and a name without one stays.
+ */
+export function namesOtherYear(r: Pick<Release, "years">, title: { name: string; from: number | null; to: number | null }): boolean {
+  if (!title.from) return false;
+  const own = namedYears(title.name);
+  const said = (r.years ?? []).filter((y) => !own.includes(y));
+  if (!said.length) return false;
+  const to = Math.max(title.to ?? title.from, title.from);
+  return !said.some((y) => y >= title.from! - 1 && y <= to + 1);
 }
 
 /** The tallest picture a person's setting allows on this device. Phones top out at 1080p unless asked: 4K is wasted there. */

@@ -21,7 +21,7 @@ import {
 import { cachedImage, imageHeaders, imageRequest, imageUrl } from "./images";
 import { aniskip, aniskipEpisode, chooseMarkers, releaseKey, type Markers } from "./markers";
 import { analyseLater, skipsFor, type SkipDeps, type SkipTarget } from "./skips";
-import { badges, bitrate, cleanDevice, describe, heightCap, linkCap, qualityOptions, rank, unplayable, type Release } from "./releases";
+import { badges, bitrate, cleanDevice, describe, heightCap, linkCap, namesOtherYear, qualityOptions, rank, unplayable, type Release } from "./releases";
 
 /** One file's size: by bitrate and runtime when known (a pack lists the whole season), else what the listing says. */
 const sizeOf = (r: Release, minutes: number | null) => { const mbps = bitrate(r, minutes); return mbps && minutes ? Math.round((mbps * 1e6 / 8) * minutes * 60) : r.bytes; };
@@ -674,6 +674,9 @@ function releasesFor(cfg: WatchConfig, title: Title, season: number, episode: nu
     if (!found.length && !complete) throw new WatchProblem("Watch's sources are busy right now. Try again in a moment.", 503);
     /* Anime searches bring back neighbouring episodes and other seasons' numbering: a file that names another episode goes. */
     if (plan) found = found.filter((r) => !namesOtherEpisode(r.filename, plan.names));
+    /* A remake or reboot of the same name (Berserk 1997 and 2016): a release naming a year outside this one's run goes. */
+    const run = yearsOf(title);
+    found = found.filter((r) => !namesOtherYear(r, run));
     keep(db, key, found, streamTtl);
     /* Anything found says the title plays. Nothing found says it doesn't, but only for a first episode or a film, and only when no source failed: a timeout is not an answer. */
     const streak = noteSearch(db, found.length === 0);
@@ -681,6 +684,12 @@ function releasesFor(cfg: WatchConfig, title: Title, season: number, episode: nu
     else if (season <= 1 && episode <= 1 && complete && streak < quietAfter) notePlayable(db, title.id, false);
     return found;
   });
+}
+/** The years a title ran: a film its own year, a series from its first season's to its last's. */
+function yearsOf(title: Title): { name: string; from: number | null; to: number | null } {
+  if (title.kind !== "series") return { name: title.name, from: title.year, to: title.year };
+  const years = seasonsOf(watchDb(), title.id).map((s) => Number(s.airDate?.slice(0, 4))).filter((y) => y >= 1900);
+  return { name: title.name, from: title.year ?? (years.length ? Math.min(...years) : null), to: years.length ? Math.max(...years) : title.year };
 }
 /**
  * How to search for an anime episode: its Stremio id by Kitsu
