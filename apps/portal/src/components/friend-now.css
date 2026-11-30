@@ -1,0 +1,43 @@
+/* ── 今 A friend, on something right now (components/friend-now.tsx) ── */
+.k-now { position: relative; isolation: isolate; flex: none; width: 304px; height: 108px; overflow: hidden; border-radius: 26px; background: #16110e; color: #fff; }
+.k-now-wash { position: absolute; inset: -40%; z-index: -1; background: var(--now-art) center / cover no-repeat; filter: blur(30px) saturate(1.6) brightness(.55); animation: k-now-fade .9s ease-out backwards; }
+.k-now.is-watch { background: color-mix(in srgb, var(--k-container-high) 70%, #120f0d); color: var(--k-on-surface); }
+.k-now-link { display: flex; align-items: center; gap: 14px; height: 100%; padding: 14px 16px 14px 14px; color: inherit; text-decoration: none; border-radius: inherit; }
+.k-now-link:focus-visible, .k-now-face:focus-visible { outline: 3px solid var(--k-accent); outline-offset: -3px; }
+.k-now-words { display: grid; gap: 3px; min-width: 0; }
+.k-now-words small { display: flex; align-items: center; gap: 7px; font: 700 11.5px/16px var(--k-sans); letter-spacing: .02em; opacity: .78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-now-words b { font: 600 17px/1.2 var(--k-display); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.k-now-words em { font-style: normal; font-size: 12.5px; opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-now-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; flex: none; color: var(--k-moss); }
+.k-now.is-music .k-now-bars { color: #fff; }
+.k-now-bars i { width: 3px; height: 100%; border-radius: 1px 1px 0 0; background: currentColor; transform-origin: bottom; animation: k-now-bar 1s ease-in-out infinite alternate; }
+.k-now-bars i:nth-child(2) { animation-duration: .7s; animation-delay: -.3s; }
+.k-now-bars i:nth-child(3) { animation-duration: 1.2s; animation-delay: -.6s; }
+
+/* Listening: the sleeve, its record half out and turning. */
+.k-now-sleeve { position: relative; flex: none; width: 114px; height: 74px; }
+.k-now-cover { position: absolute; left: 0; top: 0; z-index: 1; width: 74px; height: 74px; overflow: hidden; border-radius: 6px 3px 3px 6px; background: #2a221d; box-shadow: 0 12px 22px -10px rgba(0, 0, 0, .75), inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.k-now-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.k-now-record { position: absolute; left: 0; top: 3px; width: 68px; height: 68px; border-radius: 50%; transform: translateX(58%); transition: transform 1s var(--k-spring); animation: k-now-slip 1s .3s var(--k-spring) backwards;
+  background: radial-gradient(circle, #0c0a08 0 3%, transparent 3.5%), repeating-radial-gradient(circle, #1b1714 0 1px, #0b0908 1px 2.4px); box-shadow: 0 8px 18px -8px rgba(0, 0, 0, .8), inset 0 0 0 2px #2b251f; }
+.k-now-record::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 30deg, transparent 0 10%, rgba(255, 255, 255, .13) 14%, transparent 20% 60%, rgba(255, 255, 255, .09) 64%, transparent 70%); }
+.k-now-label { position: absolute; inset: 32%; border-radius: 50%; background: #a84d63 var(--now-art) center / cover; box-shadow: 0 0 0 2px #0c0a08; animation: k-now-spin 2.2s linear infinite; }
+.k-now-label::after { content: ""; position: absolute; left: 50%; top: 50%; width: 14%; height: 14%; translate: -50% -50%; border-radius: 50%; background: #0c0a08; }
+.k-now-link:hover .k-now-record { transform: translateX(66%); }
+
+/* Watching: a small screen with the still, stopped where they are. */
+.k-now-screen { position: relative; flex: none; width: 112px; height: 66px; overflow: hidden; border-radius: 8px; background: #0d0b0a; box-shadow: 0 0 0 3px #0d0b0a, 0 14px 24px -12px rgba(0, 0, 0, .7); transition: transform .5s var(--k-spring); }
+.k-now-screen img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.k-now-scrub { position: absolute; left: 6px; right: 6px; bottom: 5px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .3); overflow: hidden; }
+.k-now-scrub i { display: block; height: 100%; background: #fff; border-radius: inherit; }
+.k-now-link:hover .k-now-screen { transform: scale(1.04) rotate(-1deg); }
+
+/* Their portrait, set on the corner of the thing. */
+.k-now-face { position: absolute; left: 6px; bottom: 6px; z-index: 2; display: grid; border-radius: 50%; box-shadow: 0 0 0 3px #16110e; }
+.k-now.is-watch .k-now-face { box-shadow: 0 0 0 3px color-mix(in srgb, var(--k-container-high) 70%, #120f0d); }
+
+@keyframes k-now-bar { from { transform: scaleY(.2); } to { transform: scaleY(1); } }
+@keyframes k-now-spin { to { transform: rotate(1turn); } }
+@keyframes k-now-slip { from { transform: translateX(0); } }
+@keyframes k-now-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .k-now-bars i, .k-now-label, .k-now-record, .k-now-wash { animation: none !important; } }

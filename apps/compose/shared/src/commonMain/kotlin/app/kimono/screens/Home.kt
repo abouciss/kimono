@@ -2,6 +2,8 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.FriendNow
+import app.kimono.ui.isLiveNow
 import app.kimono.ui.InkDialog
 import app.kimono.ui.InkConfirm
 import app.kimono.ui.InkTitle
@@ -194,7 +196,7 @@ fun HomeScreen(
             /* ── Friends ── */
             people?.let { list ->
                 item(key = "friends-label") { FriendsPart(list.asked.size) { go("friends") } }
-                item(key = "friends") { FriendsRow(list.friends, activity.orEmpty(), onPerson = { go("people/$it") }) { go("friends") } }
+                item(key = "friends") { FriendsRow(list.friends, activity.orEmpty(), friends.server, onPerson = { go("people/$it") }, onOpen = { href -> friends.server?.let { platform.openUrl(it.trimEnd('/') + href) } }) { go("friends") } }
             }
 
             /* ── Now ── */
@@ -403,24 +405,26 @@ private fun FriendsPart(asked: Int, onOpen: () -> Unit) {
     }
 }
 
-/** Your friends as portraits: whoever's watching now first, then whoever did something last; a + to find more. */
+/** Your friends: whoever's on something right now as what they're on (ui/FriendNow), then portraits, whoever did something last first; a + to find more. */
 @Composable
-private fun FriendsRow(friends: List<app.kimono.data.FriendPerson>, activity: List<app.kimono.data.FriendActivity>, onPerson: (String) -> Unit, onAdd: () -> Unit) {
-    val live = activity.filter { it.kind == "watching" }.map { it.from.username }.toSet()
+private fun FriendsRow(friends: List<app.kimono.data.FriendPerson>, activity: List<app.kimono.data.FriendActivity>, server: String?, onPerson: (String) -> Unit, onOpen: (String) -> Unit, onAdd: () -> Unit) {
+    val now = activity.filter { it.isLiveNow() }.distinctBy { it.from.username }
+    val busy = now.map { it.from.username }.toSet()
     val last = activity.groupBy { it.from.username }.mapValues { (_, all) -> all.maxOf { it.at } }
-    val shown = friends.sortedWith(compareByDescending<app.kimono.data.FriendPerson> { it.username in live }.thenByDescending { last[it.username] ?: 0L })
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    val shown = friends.filter { it.username !in busy }.sortedByDescending { last[it.username] ?: 0L }
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        items(now.size, key = { "now:" + now[it].from.username }) { i ->
+            val a = now[i]
+            FriendNow(a, server, onPerson = { onPerson(a.from.username) }, onOpen = { a.href?.let(onOpen) ?: onPerson(a.from.username) }, modifier = Modifier.padding(end = 6.dp))
+        }
         items(shown.size, key = { shown[it].username }) { i ->
             val p = shown[i]
             Person(p.name.substringBefore(' ').ifBlank { p.username }, onClick = { onPerson(p.username) }) {
                 app.kimono.ui.Portrait(p.picture, p.name, p.username, 60.dp)
-                if (p.username in live) Box(Modifier.align(Alignment.BottomEnd).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Kata.moss))
-                }
             }
         }
         item(key = "add") {
-            Person(if (shown.isEmpty()) "Add friends" else "Add", onClick = onAdd) {
+            Person(if (friends.isEmpty()) "Add friends" else "Add", onClick = onAdd) {
                 InkBlot("add-friend", size = 60.dp) { Icon(kimonoIcon("plus"), null, tint = Kata.plum, modifier = Modifier.align(Alignment.Center).size(24.dp)) }
             }
         }
@@ -442,7 +446,7 @@ private fun Person(name: String, onClick: () -> Unit, face: @Composable androidx
 @Composable
 private fun FriendLine(a: app.kimono.data.FriendActivity, onPerson: () -> Unit, onClick: () -> Unit) {
     val who = a.from.name.substringBefore(' ').ifBlank { a.from.username }
-    val what = when (a.kind) { "watching" -> "is watching"; "watched" -> "watched"; "reading" -> "is reading"; "read" -> "finished"; else -> "recommends" }
+    val what = when (a.kind) { "watching" -> "is watching"; "watched" -> "watched"; "reading" -> "is reading"; "read" -> "finished"; "listening" -> if (a.live) "is listening to" else "listened to"; else -> "recommends" }
     val detail = listOfNotNull(
         "$who $what",
         when { a.kind == "watching" -> a.label; a.kind == "reading" && (a.progress ?: 0.0) > 0 -> "${((a.progress ?: 0.0) * 100).toInt()}%"; else -> whenAgo(a.at) },
@@ -455,7 +459,7 @@ private fun FriendLine(a: app.kimono.data.FriendActivity, onPerson: () -> Unit, 
         Column(Modifier.weight(1f)) {
             Text(a.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (a.kind == "watching") InkDot(Kata.moss, size = 6.dp, seed = a.from.username)
+                if (a.live) InkDot(Kata.moss, size = 6.dp, seed = a.from.username)
                 Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

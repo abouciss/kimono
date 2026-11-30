@@ -312,7 +312,7 @@ private fun Turntable(w: Widget, d: BoardData, act: BoardActions) {
 
 /** The album's sleeve with its record behind it: out and turning while [live], tucked nearly away when not. */
 @Composable
-private fun Sleeve(cover: String?, live: Boolean, side: Dp) {
+internal fun Sleeve(cover: String?, live: Boolean, side: Dp) {
     val out by androidx.compose.animation.core.animateFloatAsState(if (live) .56f else .16f, androidx.compose.animation.core.spring(.6f, 120f), label = "out")
     Box(Modifier.width(side * 1.58f).height(side)) {
         Box(Modifier.offset(x = side * out, y = side * .04f)) { Record(cover, live, side * .92f) }
@@ -325,13 +325,13 @@ private fun Sleeve(cover: String?, live: Boolean, side: Dp) {
 
 /** Four thin bars rising and falling: something is playing right now. */
 @Composable
-private fun Bars() {
+internal fun Bars(color: Color = Color.White) {
     val still = LocalStill.current
     val t = rememberInfiniteTransition(label = "bars")
     Row(Modifier.height(12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf(1000, 700, 1200, 850).forEach { ms ->
             val h = if (still) .7f else t.animateFloat(.2f, 1f, infiniteRepeatable(tween(ms, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bar").value
-            Box(Modifier.width(3.dp).fillMaxHeight(h).clip(RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp)).background(Color.White))
+            Box(Modifier.width(3.dp).fillMaxHeight(h).clip(RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp)).background(color))
         }
     }
 }

@@ -221,6 +221,6 @@ export async function musicActivity(viewer: string) {
   if (!(await musicOn())) return [];
   return (await friendsListening(viewer)).map((f) => ({
     kind: "listening" as const, app: "music", from: f.username, itemId: f.track.key, title: f.track.title,
-    subtitle: f.track.artists.map((a) => a.name).join(", ") || null, cover: f.track.album?.cover ?? null, href: albumHref(f.track), at: Date.parse(f.at),
+    subtitle: f.track.artists.map((a) => a.name).join(", ") || null, cover: f.track.album?.cover ?? null, href: albumHref(f.track), at: Date.parse(f.at), live: f.live,
   }));
 }
