@@ -91,6 +91,7 @@ export function PrayerApp({ app, mine: arrived }: { app: AppIdentity; mine: Mine
             {later ? <p className="kp-later">{prefs.hour12 ? twelve(later) : later}</p> : null}
           </section>
           <Night view={view} hour12={prefs.hour12} />
+          {mine.better?.length ? <Better key={mine.place.id} place={mine.place} better={mine.better} accent={app.accent} onChosen={chosen} /> : null}
           {problem ? <p className="kp-note">{problem}</p> : null}
         </div>
       </main>}
@@ -467,9 +468,13 @@ function Picker({ mine, accent, onClose, onChosen }: { mine: Mine; accent: strin
     {problem ? <p className="kp-note">{problem}</p> : null}
     {slow && !problem ? <p className="kp-note">Sorry, this can take some time…</p> : null}
     {found && !found.length ? <p className="kp-note">Not added here yet. Paste its Mawaqit or MasjidBox link.</p> : null}
+    {!found && mine.better?.length ? <>
+      <h3 className="kp-h">With iqama</h3>
+      <ul className="kp-results">{mine.better.map(row)}</ul>
+    </> : null}
     {list.length ? <>
       {!found ? <h3 className="kp-h">Recent</h3> : null}
-      <ul className="kp-results">{list.map(row)}</ul>
+      <ul className="kp-results">{(found ? list : list.filter((r) => !mine.better?.some((b) => b.id === r.id))).map(row)}</ul>
     </> : null}
     {!found && around?.length ? <>
       <h3 className="kp-h">Nearby</h3>
@@ -477,6 +482,36 @@ function Picker({ mine, accent, onClose, onChosen }: { mine: Mine; accent: strin
     </> : null}
     {found?.length || (!found && around?.length) ? <p className="kp-credit">Mosques from © OpenStreetMap</p> : null}
   </Sheet>;
+}
+
+/*
+ * Your mosque was picked from the map, so its times are worked out and it has no iqama;
+ * a mosque of the same name keeps its own. Asked once: "Not these" puts it away for this place.
+ */
+function Better({ place, better, accent, onChosen }: { place: Place; better: Place[]; accent: string; onChosen: (m: Mine) => void }) {
+  const key = `kimono-times-better-no:${place.id}`;
+  const [declined, setDeclined] = useState(true);
+  useEffect(() => { setDeclined(localStorage.getItem(key) === "1"); }, [key]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (declined) return null;
+  const pick = (p: Place) => {
+    setBusy(p.id); setProblem(null);
+    call<Mine>("", { method: "PUT", body: JSON.stringify({ id: p.id }) }).then(onChosen).catch((e: Error) => { setProblem(e.message); setBusy(null); });
+  };
+  return <section className="kp-card kp-better" aria-label="Your mosque's own times">
+    <h3 className="kp-h">{better.length === 1 ? "Is this your mosque?" : "Is one of these your mosque?"}</h3>
+    <p className="kp-note">Its own times, with iqama.</p>
+    <ul className="kp-results">{better.map((p) => <li key={p.id}>
+      <button type="button" className="kp-result" onClick={() => pick(p)} disabled={busy !== null}>
+        <InkBlot seed={p.id} tint={accent} className="kp-blot"><Line d={glyphs.dome} /></InkBlot>
+        <span className="kp-result-text"><b>{p.name}</b><small>{[p.detail, kindLabel[p.kind]].filter(Boolean).join(" · ")}</small></span>
+        {busy === p.id ? <MorphLoader tone="plain" label="Choosing" className="kp-spin" /> : null}
+      </button>
+    </li>)}</ul>
+    {problem ? <p className="kp-note">{problem}</p> : null}
+    <Seal tone="quiet" onClick={() => { localStorage.setItem(key, "1"); setDeclined(true); }}>Not these</Seal>
+  </section>;
 }
 
 function Welcome({ accent, onPick }: { accent: string; onPick: () => void }) {

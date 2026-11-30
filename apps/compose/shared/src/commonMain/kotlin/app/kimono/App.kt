@@ -449,24 +449,24 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             fun booksAccent() = model.drive.launcher.value?.firstOrNull { it.id == app.kimono.data.Books.APP_ID }?.accent ?: "#5b6b3f"
             composable("books") {
                 AppAccentTheme(booksAccent()) {
-                    app.kimono.screens.BooksHomeScreen(books, platform, me?.name?.substringBefore(' ')?.takeIf { it.isNotBlank() }, openSearch = { goTab("books/search") }, openShelf = { goTab("books/shelf") }, openDownloads = { nav.navigate("books/downloads") })
+                    app.kimono.screens.BooksHomeScreen(books, platform, me?.name?.substringBefore(' ')?.takeIf { it.isNotBlank() }, openSearch = { nav.navigate("books/search") }, openShelf = { goTab("books/shelf") }, openDownloads = { nav.navigate("books/downloads") })
                     /* The first time, with friends: does Books show on your profile? */
                     app.kimono.screens.SharingAsk(friends, "books")
                 }
             }
             composable("books/shelf") {
-                AppAccentTheme(booksAccent()) { app.kimono.screens.BooksShelfScreen(books, platform, openSearch = { goTab("books/search") }) }
+                AppAccentTheme(booksAccent()) { app.kimono.screens.BooksShelfScreen(books, platform, openSearch = { nav.navigate("books/search") }) }
             }
             composable("books/downloads") { AppAccentTheme(booksAccent()) { app.kimono.screens.BooksDownloadsScreen(books, platform) { nav.popBackStack() } } }
             composable("books/search") {
-                AppAccentTheme(booksAccent()) { app.kimono.screens.BooksSearchScreen(books, platform, back = { goTab("books") }) }
+                AppAccentTheme(booksAccent()) { app.kimono.screens.BooksSearchScreen(books, platform, back = { nav.popBackStack() }) }
             }
             /* Music: Home, You and Search in the bar; an artist, album, song, playlist or party opened over them. */
-            fun musicGo(to: String) { if (to == "music" || to == "music/you" || to == "music/search") goTab(to) else nav.navigate(to) }
+            fun musicGo(to: String) { if (to == "music" || to == "music/you") goTab(to) else nav.navigate(to) }
             val gold = app.kimono.data.Music.GOLD
-            composable("music") { AppAccentTheme(gold) { app.kimono.screens.MusicHomeScreen(player, me, ::musicGo) { goTab("music/search") } } }
-            composable("music/you") { AppAccentTheme(gold) { app.kimono.screens.MusicYouScreen(player, me, ::musicGo) { goTab("music/search") } } }
-            composable("music/search") { AppAccentTheme(gold) { app.kimono.screens.MusicSearchScreen(player, ::musicGo) { goTab("music") } } }
+            composable("music") { AppAccentTheme(gold) { app.kimono.screens.MusicHomeScreen(player, me, ::musicGo) { nav.navigate("music/search") } } }
+            composable("music/you") { AppAccentTheme(gold) { app.kimono.screens.MusicYouScreen(player, me, ::musicGo) { nav.navigate("music/search") } } }
+            composable("music/search") { AppAccentTheme(gold) { app.kimono.screens.MusicSearchScreen(player, ::musicGo) { nav.popBackStack() } } }
             composable("music/liked") { AppAccentTheme(gold) { app.kimono.screens.MusicLikedScreen(player, ::musicGo) { nav.popBackStack() } } }
             composable("music/history") { AppAccentTheme(gold) { app.kimono.screens.MusicHistoryScreen(player, ::musicGo) { nav.popBackStack() } } }
             composable("music/downloads") { AppAccentTheme(gold) { app.kimono.screens.MusicDownloadsScreen(player, remember { platform.freeBytes() }, ::musicGo) { nav.popBackStack() } } }

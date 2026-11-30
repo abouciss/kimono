@@ -15,7 +15,8 @@ export type DayTimes = {
 };
 export type Place = { id: string; kind: "mawaqit" | "masjidbox" | "calculated"; name: string; detail: string | null; url: string | null; away?: number };
 export type Timetable = { place: Place; timezone: string; days: DayTimes[]; fetchedAt: number };
-export type Mine = { place: Place | null; timetable: Timetable | null; recent: Place[]; problem?: string };
+/** `better`: for a mosque whose times are only calculated, ones of the same name that keep their own (with iqama). */
+export type Mine = { place: Place | null; timetable: Timetable | null; recent: Place[]; problem?: string; better?: Place[] };
 
 export const names = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"] as const;
 

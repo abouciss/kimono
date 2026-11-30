@@ -325,11 +325,10 @@ fun BooksHomeScreen(books: Books, platform: app.kimono.data.Platform, firstName:
     val shelfLookup = remember(home?.shelf) { MyShelf(home?.shelf.orEmpty()) }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.surface) { pad ->
         androidx.compose.runtime.CompositionLocalProvider(LocalMyShelf provides shelfLookup, LocalKeptBooks provides books.keep) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding() + 8.dp, bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 120.dp)) {
             item {
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Books", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(top = 12.dp, bottom = 16.dp))
+                Column {
+                    app.kimono.ui.AppHead("Books", mark = { app.kimono.AppMark(Books.APP_ID) }, Modifier.padding(bottom = 4.dp)) {
                         /* What's on this phone: the mark says when something's on its way. */
                         val keep = books.keep
                         if (keep != null) {
@@ -343,7 +342,7 @@ fun BooksHomeScreen(books: Books, platform: app.kimono.data.Platform, firstName:
                             }
                         }
                     }
-                    SearchPill("Title, author or ISBN", onClick = openSearch)
+                    Box(Modifier.padding(horizontal = 20.dp)) { SearchPill("Title, author or ISBN", onClick = openSearch) }
                 }
             }
             if (offline) item(key = "offline") { OfflineBooks(books, platform, retry = { scope.launch { load() } }, openDownloads = openDownloads) }
@@ -521,7 +520,7 @@ fun BooksShelfScreen(books: Books, platform: app.kimono.data.Platform, openSearc
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
         val list = shelf
         Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
-            Text("My shelf", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 12.dp))
+            app.kimono.ui.AppHead("My shelf", mark = { app.kimono.AppMark(Books.APP_ID) }, Modifier.padding(top = 8.dp, bottom = 4.dp))
             if (list == null) { Box(Modifier.fillMaxWidth().padding(64.dp), contentAlignment = Alignment.Center) { InkLoader(size = 48.dp) }; return@Column }
             if (list.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {

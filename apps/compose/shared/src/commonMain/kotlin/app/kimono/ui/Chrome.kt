@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -28,6 +30,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import app.kimono.theme.Kata
+
+/**
+ * An app's own header, the same in every app: its bloom, then the page's name, actions at the
+ * right edge. KimonoTopBar's look for a header that scrolls with its page. It takes no insets:
+ * a page drawn under the status bar pads it itself.
+ */
+@Composable
+fun AppHead(title: String, mark: @Composable () -> Unit, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) 4.dp else 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconButton(onClick = onBack) { Icon(kimonoIcon("back"), "Back") }
+        Row(Modifier.weight(1f).padding(start = if (onBack != null) 4.dp else 0.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            mark()
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+    }
+}
 
 /** A plain bar: back, a title, actions at the right edge. */
 @Composable

@@ -18,6 +18,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import app.kimono.ui.clickable
 import androidx.compose.foundation.background
@@ -92,14 +102,14 @@ private val drive = RoomApp("kimono-drive", "Drive", "#5f5596", "file", listOf(R
 private val code = RoomApp(app.kimono.data.Code.APP_ID, "Kimono AI", "#2c7783", "code", listOf(Room("ai/chats", "Chats", "chat", action = true), Room("ai/memory", "For you", "spark")), listOf(Room("ai/connections", "Connections", "link")))
 private val vpn = RoomApp("kimono-vpn", "VPN", "#2f6b7a", "mesh", listOf(Room("vpn", "Devices", "phone"), Room("vpn/people", "People", "person")), listOf(Room("vpn/connect", "Connect", "link")))
 
-/* Notes, as its mockup has it: Home (all notes), the bloom, Search. */
-private val notes = RoomApp(app.kimono.data.Notes.APP_ID, "Notes", "#b56d78", "notes", listOf(Room("notes", "Home", "home")), listOf(Room("notes/search", "Search", "search", action = true)))
+/* Notes: Home (all notes) and the bloom; search is in its header. */
+private val notes = RoomApp(app.kimono.data.Notes.APP_ID, "Notes", "#b56d78", "notes", listOf(Room("notes", "Home", "home")))
 
-/* Books, phone-first: Home and your shelf left of the bloom, Search right. */
-private val books = RoomApp(app.kimono.data.Books.APP_ID, "Books", "#5b6b3f", "book", listOf(Room("books", "Home", "home"), Room("books/shelf", "Shelf", "book")), listOf(Room("books/search", "Search", "search")))
+/* Books: Home left of the bloom, your shelf right. Search is on Home, opened over it. */
+private val books = RoomApp(app.kimono.data.Books.APP_ID, "Books", "#5b6b3f", "book", listOf(Room("books", "Home", "home")), listOf(Room("books/shelf", "Shelf", "book")))
 
-/* Music: Home and You left of the bloom, Search right; gilt, as Music sets it itself. */
-private val music = RoomApp(app.kimono.data.Music.APP_ID, "Music", app.kimono.data.Music.GOLD, "music", listOf(Room("music", "Home", "home"), Room("music/you", "You", "person")), listOf(Room("music/search", "Search", "search")))
+/* Music: Home left of the bloom, You right; gilt, as Music sets it itself. Search is in Home's header, opened over it. */
+private val music = RoomApp(app.kimono.data.Music.APP_ID, "Music", app.kimono.data.Music.GOLD, "music", listOf(Room("music", "Home", "home")), listOf(Room("music/you", "You", "person")))
 
 /* Prayer: Today left of the bloom, the coming Days right. */
 private val prayer = RoomApp(app.kimono.prayer.Prayers.APP_ID, "Times", app.kimono.prayer.Prayers.ACCENT, "crescent", listOf(Room("prayer", "Today", "moon")), listOf(Room("prayer/days", "Days", "lk-calendar")))
@@ -111,59 +121,143 @@ fun appOfRoom(route: String?): RoomApp? = when (route) {
     "code", "ai/new", "ai/new/{in}", "code/{id}", "ai/connections", "ai/memory" -> code
     "vpn", "vpn/people", "vpn/connect" -> vpn
     "notes", "notes/{notebook}" -> notes
-    "books", "books/shelf", "books/search" -> books
-    "music", "music/you", "music/search" -> music
+    "books", "books/shelf" -> books
+    "music", "music/you" -> music
     "prayer", "prayer/days" -> prayer
     else -> null
 }
+
+/** An app's mark for its own header: its bloom, in the colour its launcher gives it. */
+@Composable
+fun AppMark(id: String, size: androidx.compose.ui.unit.Dp = 32.dp) {
+    val room = listOf(kimono, drive, code, vpn, notes, books, music, prayer).firstOrNull { it.id == id }
+    val accent = app.kimono.ui.LocalAppAccent.current ?: room?.accent
+    if (accent == null) KimonoBranch(size) else InkBloom(id, accent, room?.glyph, size)
+}
+
+/** One slot of the bar: where it goes (or what it does), whether you're there, and how it looks. */
+private class Slot(val label: String, val selected: Boolean, val room: Boolean, val onClick: () -> Unit, val content: @Composable (lit: Boolean) -> Unit)
 
 @Composable
 fun RoomBar(app: RoomApp, route: String?, launcherApp: LauncherApp?, me: AccountProfile?, go: (String) -> Unit, startTask: () -> Unit, openApps: () -> Unit) {
     val accent = if (app === music) app.accent else launcherApp?.accent ?: app.accent
     AppAccentTheme(accent) {
         val scheme = MaterialTheme.colorScheme
-        /* One slot of the bar: its icon alone, the room you're in on a soft pill of the accent. */
-        @Composable fun RowScope.slot(selected: Boolean, label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
-            val lit by androidx.compose.animation.animateColorAsState(if (selected) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-            Box(
-                Modifier.weight(1f).height(44.dp).clip(CircleShape).background(lit)
-                    .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-                    .semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (selected) scheme.primary else scheme.onSurfaceVariant) { icon() }
-            }
+        val name = if (app.id == "kimono-code") app.name else launcherApp?.name ?: app.name
+        fun roomSlot(room: Room) = Slot(room.label, route == room.route || (room.route == "ai/chats" && route in AiChatRoutes), true, { if (room.action) startTask() else go(room.route) }) { lit ->
+            Icon(kimonoIcon(room.icon), null, Modifier.size(24.dp), tint = if (lit) scheme.primary else scheme.onSurfaceVariant)
         }
-        @Composable fun RowScope.place(room: Room) = slot(route == room.route || (room.route == "ai/chats" && route in AiChatRoutes), room.label, { if (room.action) startTask() else go(room.route) }) {
-            Icon(kimonoIcon(room.icon), null, Modifier.size(24.dp))
+        /* The bloom sits between the app's rooms as one more slot of the same width; You is Kimono's alone. */
+        val slots = buildList {
+            app.before.forEach { add(roomSlot(it)) }
+            add(Slot("$name, every app", false, false, openApps) { if (accent == null) KimonoBranch(32.dp) else InkBloom(launcherApp?.id ?: app.id, accent, launcherApp?.glyph ?: app.glyph, 38.dp) })
+            app.after.forEach { add(roomSlot(it)) }
+            if (app === kimono) add(Slot("You", route == "you", true, { go("you") }) { lit ->
+                Box(if (lit) Modifier.border(1.5.dp, scheme.primary, CircleShape).padding(2.dp) else Modifier) { Portrait(me?.picture, me?.name, me?.username, 26.dp) }
+            })
+        }
+        val chosen = slots.indexOfFirst { it.selected }
+        /*
+         * The lit pill is one shape that slides from room to room. Held, it lifts and follows your
+         * finger along the bar, each room it passes ticking under it; let go and you're in the room
+         * it's over (or, over the bloom, every app). A plain tap goes straight there.
+         */
+        val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var widthPx by remember { mutableStateOf(0f) }
+        val slotPx = if (slots.isEmpty()) 0f else widthPx / slots.size
+        /* Where the pill's middle is, in px along the bar. */
+        val centre = remember { androidx.compose.animation.core.Animatable(-1f) }
+        var holding by remember { mutableStateOf(false) }
+        var over by remember { mutableStateOf(-1) }
+        val target = if (chosen >= 0) (chosen + .5f) * slotPx else -1f
+        androidx.compose.runtime.LaunchedEffect(target, slotPx) {
+            if (holding || slotPx == 0f || target < 0f) return@LaunchedEffect
+            if (centre.value < 0f) centre.snapTo(target)
+            else centre.animateTo(target, androidx.compose.animation.core.spring(dampingRatio = .72f, stiffness = 420f))
+        }
+        val lift by androidx.compose.animation.core.animateFloatAsState(if (holding) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = .6f, stiffness = 500f))
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (chosen >= 0 || holding) 1f else 0f)
+        fun slotAt(x: Float) = if (slotPx == 0f) -1 else (x / slotPx).toInt().coerceIn(0, slots.lastIndex)
+        val current by androidx.compose.runtime.rememberUpdatedState(slots)
+        val gestures = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                var held = false
+                val up = try {
+                    withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) { held = true; null }
+                if (!held) { if (up != null) { up.consume(); current.getOrNull(slotAt(up.position.x))?.onClick?.invoke() }; return@awaitEachGesture }
+                /* Held: the pill comes to the finger and follows it. */
+                holding = true
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                val half = slotPx / 2
+                fun clamp(x: Float) = x.coerceIn(half, (widthPx - half).coerceAtLeast(half))
+                over = slotAt(down.position.x)
+                scope.launch { centre.animateTo(clamp(down.position.x), androidx.compose.animation.core.spring(dampingRatio = .8f, stiffness = 900f)) }
+                var lastX = down.position.x
+                var lifted = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) { lifted = true; lastX = change.position.x; change.consume(); break }
+                    change.consume()
+                    lastX = change.position.x
+                    scope.launch { centre.snapTo(clamp(lastX)) }
+                    val now = slotAt(lastX)
+                    if (now != over) { over = now; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                }
+                holding = false
+                val landed = if (lifted) current.getOrNull(slotAt(lastX)) else null
+                over = -1
+                /* Back to the room you're in (or on to the new one, once the route follows). */
+                val back = current.indexOfFirst { it.selected }
+                if (landed != null && !landed.selected) landed.onClick()
+                if (landed == null || !landed.room || landed.selected) scope.launch {
+                    if (back >= 0) centre.animateTo((back + .5f) * slotPx, androidx.compose.animation.core.spring(dampingRatio = .72f, stiffness = 420f))
+                }
+            }
         }
         /*
          * A rounded bar floating over the hem, after Instagram's: inset from the sides, lifted off
          * the bottom on a soft shadow, icons alone. Paper, not glass: an opaque card with a hairline.
-         * The bloom sits between the app's rooms as one more slot of the same width.
          */
         val shape = RoundedCornerShape(28.dp)
+        val density = androidx.compose.ui.platform.LocalDensity.current
         Box(Modifier.fillMaxWidth().bottomChrome().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-            Row(
+            Box(
                 Modifier.widthIn(max = 480.dp).fillMaxWidth()
                     .shadow(14.dp, shape, ambientColor = scheme.scrim.copy(alpha = .18f), spotColor = scheme.scrim.copy(alpha = .22f))
                     .background(scheme.surfaceContainerLowest, shape)
                     .border(0.5.dp, scheme.outlineVariant.copy(alpha = .6f), shape)
                     .height(60.dp).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.CenterStart,
             ) {
-                app.before.forEach { place(it) }
-                val name = if (app.id == "kimono-code") app.name else launcherApp?.name ?: app.name
-                Box(
-                    Modifier.weight(1f).height(48.dp).clip(CircleShape).clickable(onClickLabel = "Every app", onClick = openApps).semantics { contentDescription = "$name, every app" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (accent == null) KimonoBranch(32.dp) else InkBloom(launcherApp?.id ?: app.id, accent, launcherApp?.glyph ?: app.glyph, 38.dp)
-                }
-                app.after.forEach { place(it) }
-                /* You is Kimono's: inside an app the bar is that app's alone. */
-                if (app === kimono) slot(route == "you", "You", { go("you") }) {
-                    Box(if (route == "you") Modifier.border(1.5.dp, scheme.primary, CircleShape).padding(2.dp) else Modifier) { Portrait(me?.picture, me?.name, me?.username, 26.dp) }
+                Box(Modifier.fillMaxWidth().height(60.dp).onSizeChanged { widthPx = it.width.toFloat() }.then(gestures), contentAlignment = Alignment.CenterStart) {
+                    /* The pill, under the icons. */
+                    if (slotPx > 0f && centre.value >= 0f) {
+                        val w = with(density) { slotPx.toDp() }
+                        Box(
+                            Modifier.offset { androidx.compose.ui.unit.IntOffset((centre.value - slotPx / 2).toInt(), 0) }
+                                .width(w).height(44.dp)
+                                .graphicsLayer { scaleX = 1f + .08f * lift; scaleY = 1f + .12f * lift; alpha = shown }
+                                .shadow((6 * lift).dp, CircleShape, clip = false)
+                                .background(if (lift > 0f) androidx.compose.ui.graphics.lerp(scheme.secondaryContainer, scheme.primaryContainer, lift) else scheme.secondaryContainer, CircleShape),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        slots.forEachIndexed { i, slot ->
+                            val lit = if (holding) i == over else slot.selected
+                            Box(
+                                Modifier.weight(1f).height(48.dp).semantics(mergeDescendants = true) {
+                                    contentDescription = slot.label
+                                    if (slot.room) { role = Role.Tab; selected = slot.selected }
+                                    onClick { slot.onClick(); true }
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) { slot.content(lit) }
+                        }
+                    }
                 }
             }
         }

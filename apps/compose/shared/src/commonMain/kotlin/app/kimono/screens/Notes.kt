@@ -481,13 +481,14 @@ private fun NotesList(model: NotesModel, platform: app.kimono.data.Platform, acc
                     }
                     if (small != null) Text(small, fontSize = 11.5.sp, lineHeight = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 3.dp))
                     Text(
-                        when (place) { NotePlace.All -> "All notes"; is NotePlace.InSection -> section?.name.orEmpty(); is NotePlace.InNotebook -> notebook?.name.orEmpty() },
+                        when (place) { NotePlace.All -> "Notes"; is NotePlace.InSection -> section?.name.orEmpty(); is NotePlace.InNotebook -> notebook?.name.orEmpty() },
                         fontFamily = MaterialTheme.typography.headlineMedium.fontFamily, fontSize = 18.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
                         color = plumColor(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (searching) ListHeadButton("close", "Stop searching", onClick = endSearch)
                 else {
+                    ListHeadButton("search", "Search notes") { model.askSearch() }
                     /* Who has it: share it, or leave one shared with you. */
                     if (notebook != null) ListHeadButton("people", if (notebook.sharedWithYou) "Leave" else "Share") { if (notebook.sharedWithYou) leaving = notebook else sharing = notebook.id to true }
                     /* A note in the place you're looking at. */

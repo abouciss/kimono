@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.Color
 /** The colour ink marks are washed in here: an app's own, or null for Kimono's suō. */
 val LocalInkTint = staticCompositionLocalOf<Color?> { null }
 
+/** The app you're in's accent, as its launcher has it: its mark in a header wears it. */
+val LocalAppAccent = staticCompositionLocalOf<String?> { null }
+
 @Composable
 fun AppAccentTheme(accent: String?, content: @Composable () -> Unit) {
     if (accent == null) return content()
@@ -51,6 +54,6 @@ fun AppAccentTheme(accent: String?, content: @Composable () -> Unit) {
         )
     }
     MaterialExpressiveTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalInkTint provides ramp.soft, content = content)
+        CompositionLocalProvider(LocalInkTint provides ramp.soft, LocalAppAccent provides accent, content = content)
     }
 }

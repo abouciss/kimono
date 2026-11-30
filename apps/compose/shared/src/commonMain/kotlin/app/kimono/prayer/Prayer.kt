@@ -29,7 +29,8 @@ data class PrayerDay(val date: String, val times: List<String>, val iqama: List<
 data class Timetable(val place: PrayerPlace, val timezone: String, val days: List<PrayerDay>, val fetchedAt: Long = 0)
 
 @Serializable
-data class PrayerMine(val place: PrayerPlace? = null, val timetable: Timetable? = null, val recent: List<PrayerPlace> = emptyList(), val problem: String? = null)
+/** `better`: for a mosque whose times are only calculated, ones of the same name that keep their own (with iqama). */
+data class PrayerMine(val place: PrayerPlace? = null, val timetable: Timetable? = null, val recent: List<PrayerPlace> = emptyList(), val problem: String? = null, val better: List<PrayerPlace> = emptyList())
 
 @Serializable private data class Found(val places: List<PrayerPlace> = emptyList())
 

@@ -59,9 +59,8 @@ import kotlinx.coroutines.launch
 
 /** Music's header: its name, the room you're in beside it, search at the right. */
 @Composable
-private fun MusicHead(title: String, openSearch: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+private fun MusicHead(title: String, openSearch: (() -> Unit)?, back: (() -> Unit)? = null) {
+    app.kimono.ui.AppHead(title, mark = { app.kimono.AppMark(app.kimono.data.Music.APP_ID) }, Modifier.statusBarsPadding(), onBack = back) {
         if (openSearch != null) IconButton(onClick = openSearch) { Icon(kimonoIcon("search"), "Search") }
     }
 }
@@ -434,7 +433,7 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
     val stuck by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
     /* Above the keyboard while it's up, so the last results aren't under it. */
     LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { MusicHead("Search", null) }
+        item { MusicHead("Search", null, back) }
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
         stickyHeader(key = "field") {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).then(if (stuck) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier)) {

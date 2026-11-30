@@ -114,6 +114,11 @@ async function masjidbox(slug: string, begin?: string): Promise<BoxLanding> {
   return await response.json() as BoxLanding;
 }
 
+/** The time zone a MasjidBox masjid keeps its times in, or null. */
+export async function masjidboxZone(slug: string): Promise<string | null> {
+  return (await masjidbox(slug).catch(() => null))?.settings?.timezone ?? null;
+}
+
 export async function masjidboxFromLink(slug: string): Promise<PlaceRecord> {
   const landing = await masjidbox(slug);
   if (!landing.name) throw new PrayerProblem(404, "MasjidBox has no masjid at that address.");
@@ -305,6 +310,14 @@ export async function townNamed(text: string, near?: { lat: number; lon: number 
   return typed === named || typed.startsWith(`${named} `) ? town : null;
 }
 
+/** Where an address is, roughly (its first match in OpenStreetMap), or null. */
+export async function whereIs(address: string): Promise<{ lat: number; lon: number } | null> {
+  const response = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q: address, limit: "1" })}`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(4_000) }).catch(() => null);
+  if (!response?.ok) return null;
+  const at = ((await response.json().catch(() => ({}))) as { features?: { geometry?: { coordinates?: [number, number] } }[] }).features?.[0]?.geometry?.coordinates;
+  return at ? { lat: at[1], lon: at[0] } : null;
+}
+
 /** The city or town a point is in. */
 export async function townAt(lat: number, lon: number): Promise<Town | null> {
   const response = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&lang=en&limit=1`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
@@ -358,7 +371,8 @@ export async function masjidboxFind(text: string): Promise<PlaceRecord[]> {
 /* Words too common in mosques' names to tell two apart. */
 const common = new Set(["masjid", "masjed", "mosque", "mosquee", "mosquees", "jamia", "jame", "the", "and", "for", "des", "islamic", "islamique", "islam", "center", "centre", "culturel", "cultural", "culture", "community", "communaute", "communautaire", "musulman", "musulmane", "muslim", "muslims", "association", "society", "foundation", "fondation", "quebec", "canada"]);
 
-function words(text: string) { return new Set(slugOf(text).split("-").filter((w) => w.length >= 3 && !common.has(w))); }
+/** The words that tell a mosque's name apart: not "masjid", "islamic", "centre" and the like. */
+export function words(text: string) { return new Set(slugOf(text).split("-").filter((w) => w.length >= 3 && !common.has(w))); }
 
 /** The mosque's MasjidBox page, when one there shares a word of its name and has its city in its address. */
 export async function masjidboxMatch(found: Found): Promise<PlaceRecord | null> {
