@@ -17,7 +17,7 @@ export function booksSectionsFrom(shelf: ShelfItem[]): Section[] {
     items: latest.filter(has).slice(0, 24).map((b) => ({
       app: "books", itemId: b.key, title: b.title,
       subtitle: [b.authors[0], b.year].filter(Boolean).join(" · ") || null,
-      cover: b.cover, href: `/books?b=${encodeURIComponent(b.key)}`,
+      cover: b.cover, href: `/books/book/${encodeURIComponent(b.key).replace(/%3A/gi, ":")}`,
       progress: state === "reading" ? Math.min(1, Math.max(0, b.fraction)) : null,
       rating: b.rating ?? null,
       /* When it last changed. */

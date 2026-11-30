@@ -62,7 +62,7 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 const message = (error: unknown) => (error instanceof Error ? error.message : "That didn't work.");
 const first = (p: Person) => (p.name || p.username).split(" ")[0];
 /** Where a title opens in its app. */
-const hrefOf = (i: Item) => i.href ?? (i.app === "watch" ? `/watch?t=${encodeURIComponent(i.itemId)}` : null);
+const hrefOf = (i: Item) => i.href ?? (i.app === "watch" ? `/watch/title/${encodeURIComponent(i.itemId)}` : null);
 
 function Face({ person, size = 44, now }: { person: Person; size?: number; now?: OnNow | null }) {
   return <FriendFace person={person} size={size} now={now} />;

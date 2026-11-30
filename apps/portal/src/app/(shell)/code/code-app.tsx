@@ -1167,7 +1167,7 @@ function SpaceChip({ name }: { name: string }) {
   const space = useContext(MarksContext).spaces.get(name.toLowerCase());
   if (!space) return <span className="cd-spacechip"><SpaceCrest name={name} />{name}</span>;
   /* Inside a tool call's row the click opens Drive, not the row. */
-  return <Crossing kind="kakejiku" className="cd-spacechip" href={`/drive?space=${encodeURIComponent(space.id)}`} title={`Open ${space.name} in Drive`} onClick={(event) => event.stopPropagation()}>
+  return <Crossing kind="kakejiku" className="cd-spacechip" href={`/drive/${encodeURIComponent(space.id)}`} title={`Open ${space.name} in Drive`} onClick={(event) => event.stopPropagation()}>
     <SpaceCrest name={name} />{name}
   </Crossing>;
 }
@@ -1176,7 +1176,7 @@ function SpaceChip({ name }: { name: string }) {
 function DriveName({ space, node, children }: { space: string; node?: string; children: React.ReactNode }) {
   const known = useContext(MarksContext).spaces.get(space.toLowerCase());
   if (!known || !node) return <b>{children}</b>;
-  return <Crossing kind="kakejiku" className="cd-drivename" href={`/drive?space=${encodeURIComponent(known.id)}&file=${encodeURIComponent(node)}`} onClick={(event) => event.stopPropagation()}>{children}</Crossing>;
+  return <Crossing kind="kakejiku" className="cd-drivename" href={`/drive/${encodeURIComponent(known.id)}?file=${encodeURIComponent(node)}`} onClick={(event) => event.stopPropagation()}>{children}</Crossing>;
 }
 
 /** Kimono Drive's own mark. */
@@ -2133,14 +2133,14 @@ function WorkspaceView({ projects, workspace, others, tab: asked, path, blocked,
               <ShareButton onClick={() => setSharing(true)} />
               <FolderChip workspace={workspace} projects={projects} />
               {workspace.preview && !workspace.preview.stopped ? <button type="button" className="cd-linkbutton" onClick={() => openOutside(workspace.preview!.url)}><Icon name="open" />Open app</button> : null}
-              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive?space=${workspace.drive!.spaceId}&folder=${workspace.drive!.folderId}`)}><Icon name="folder" /></button> : null}
+              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive/${encodeURIComponent(workspace.drive!.spaceId)}/${encodeURIComponent(workspace.drive!.folderId)}`)}><Icon name="folder" /></button> : null}
             </div>
           : <div className="cd-ws-acts">
               <ShareButton onClick={() => setSharing(true)} />
               {workspace.preview && !workspace.preview.stopped ? <button type="button" className="cd-linkbutton" onClick={() => openOutside(workspace.preview!.url)}><Icon name="open" />Open app</button> : null}
               {workspace.pullRequest ? <button type="button" className="cd-linkbutton" onClick={() => openOutside(workspace.pullRequest!.url)}><Icon name="pr" />Pull request #{workspace.pullRequest.number}</button> : null}
               <button type="button" className="cd-roundbutton" aria-label="Open in Kimono Git" title="Open in Kimono Git" onClick={() => openOutside(`/api/v1/code/workspaces/${workspace.id}/git`)}><Icon name="branch" /></button>
-              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive?space=${workspace.drive!.spaceId}&folder=${workspace.drive!.folderId}`)}><Icon name="folder" /></button> : null}
+              {workspace.drive ? <button type="button" className="cd-roundbutton" aria-label="Open in Drive" title="Open in Drive" onClick={() => crossTo("kakejiku", `/drive/${encodeURIComponent(workspace.drive!.spaceId)}/${encodeURIComponent(workspace.drive!.folderId)}`)}><Icon name="folder" /></button> : null}
               {workspace.hosted
                 ? <Seal type="button" compact tone="quiet" busy={deployingNow} disabled={running || Boolean(blocked)} onClick={deploy}>Update site</Seal>
                 : <Seal type="button" compact tone={workspace.pullRequest ? "quiet" : "primary"} busy={publishing} disabled={running || Boolean(blocked)} onClick={() => void publish()}>

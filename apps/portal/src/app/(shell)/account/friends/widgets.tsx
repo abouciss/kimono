@@ -321,7 +321,7 @@ function Watching({ d }: { d: BoardData }) {
   const on = screen === "tv" ? " on the TV" : screen === "computer" ? " on a computer" : screen === "phone" ? " on a phone" : "";
   /* A season short enough to count is drawn; a long one is said. */
   const marks = episode && of && of <= 26 ? of : 0;
-  return <Crossing kind="kakejiku" href={t.href ?? `/watch?t=${encodeURIComponent(t.itemId)}`} className="wg-card wg-watch" title={t.title} onPointerMove={tilt} onPointerLeave={rest}>
+  return <Crossing kind="kakejiku" href={t.href ?? `/watch/title/${encodeURIComponent(t.itemId)}`} className="wg-card wg-watch" title={t.title} onPointerMove={tilt} onPointerLeave={rest}>
     {/* Drawn as what it was put on: a phone held sideways, a laptop, a TV on its foot; a plain screen when that isn't known. */}
     <span className={`wg-screen-wrap${screen ? ` is-${screen}` : ""}`} aria-hidden="true"><span className="wg-device">
       <span className={`wg-screen${t.wide ? "" : " is-poster"}${live ? " is-live" : " is-paused"}`}>
@@ -529,7 +529,7 @@ const book3d = (b: { key: string; title: string; author: string; cover: string |
 function Review({ w, d }: { w: Widget; d: BoardData }) {
   const r = d.books?.reviews[0];
   if (!r) return <div className="wg-card"><Empty icon="book" text="Reviews you write in Books show here" /></div>;
-  return <Crossing kind="kakejiku" href={`/books?b=${encodeURIComponent(r.key)}`} className="wg-card wg-review">
+  return <Crossing kind="kakejiku" href={`/books/book/${encodeURIComponent(r.key).replace(/%3A/gi, ":")}`} className="wg-card wg-review">
     <span className="wg-book">{book3d(r)}</span>
     <span className="wg-words">
       <small className="wg-kicker">{first(d.person.name)}&rsquo;s review</small>
@@ -549,7 +549,7 @@ function Bookshelf({ w, d }: { w: Widget; d: BoardData }) {
     <small className="wg-kicker">{read.length === 1 ? "1 book read" : `${read.length} books read`}</small>
     <span className="wg-shelf-books">
       {read.slice(0, n).map((b, i) => { let h = 0; for (const c of b.key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-        return <Crossing key={b.key} kind="kakejiku" href={`/books?b=${encodeURIComponent(b.key)}`} className="wg-spine" title={`${b.title}${b.author ? ` · ${b.author}` : ""}`}
+        return <Crossing key={b.key} kind="kakejiku" href={`/books/book/${encodeURIComponent(b.key).replace(/%3A/gi, ":")}`} className="wg-spine" title={`${b.title}${b.author ? ` · ${b.author}` : ""}`}
           style={{ "--h": `${72 + (h % 28)}%`, "--hue": h % 360, "--i": i, ...(b.cover ? { "--cover": `url("${b.cover}")` } : {}) } as React.CSSProperties}>
           <span>{b.title}</span>{b.rating === "love" ? <i aria-label="Loved">♥</i> : null}
         </Crossing>; })}
@@ -576,7 +576,7 @@ function YearInBooks({ w, d }: { w: Widget; d: BoardData }) {
 
 function FavouriteBook({ w }: { w: Widget }) {
   const c = w.config ?? {};
-  return <Crossing kind="kakejiku" href={`/books?b=${encodeURIComponent(c.key ?? "")}`} className="wg-card wg-favbook">
+  return <Crossing kind="kakejiku" href={`/books/book/${encodeURIComponent(c.key ?? "").replace(/%3A/gi, ":")}`} className="wg-card wg-favbook">
     <span className="wg-book">{book3d({ key: c.key ?? "", title: c.title ?? "", author: c.subtitle ?? "", cover: c.cover || null })}</span>
     {w.size !== "s" ? <span className="wg-words"><small className="wg-kicker">Favourite book</small><b>{c.title}</b>{c.subtitle ? <em>{c.subtitle}</em> : null}</span> : null}
   </Crossing>;
@@ -585,7 +585,7 @@ function FavouriteBook({ w }: { w: Widget }) {
 /** Their favourite film or show, as a ticket: the poster on the stub, the title on the ticket, a line to tear along. */
 function FavouriteShow({ w }: { w: Widget }) {
   const c = w.config ?? {};
-  return <Crossing kind="kakejiku" href={`/watch?t=${encodeURIComponent(c.key ?? "")}`} className="wg-card wg-ticket-card" title={c.title}>
+  return <Crossing kind="kakejiku" href={`/watch/title/${encodeURIComponent(c.key ?? "")}`} className="wg-card wg-ticket-card" title={c.title}>
     <span className="wg-ticket">
       <span className="wg-ticket-stub">
         {/* eslint-disable-next-line @next/next/no-img-element -- the poster from Watch */}
@@ -610,7 +610,7 @@ function Watched({ w, d }: { w: Widget; d: BoardData }) {
   const shown = list.slice(0, n);
   return <div className="wg-card wg-fan">
     <small className="wg-kicker">Watched lately</small>
-    <span className="wg-fan-cards">{shown.map((t, i) => <Crossing key={t.itemId} kind="kakejiku" href={t.href ?? `/watch?t=${encodeURIComponent(t.itemId)}`} className="wg-fan-card" title={t.title}
+    <span className="wg-fan-cards">{shown.map((t, i) => <Crossing key={t.itemId} kind="kakejiku" href={t.href ?? `/watch/title/${encodeURIComponent(t.itemId)}`} className="wg-fan-card" title={t.title}
       style={{ "--i": i, "--n": shown.length } as React.CSSProperties}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the poster from Watch */}
       <img src={t.cover!} alt="" />
