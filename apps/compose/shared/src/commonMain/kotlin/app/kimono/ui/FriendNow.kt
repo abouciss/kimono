@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kimono.data.FriendActivity
 import app.kimono.screens.Bars
+import app.kimono.screens.Record
+import coil3.compose.AsyncImage
 import app.kimono.theme.Kata
 
 /** Whether a friend's activity is on right now, so their portrait shows it. */
@@ -56,8 +58,39 @@ fun FriendNow(a: FriendActivity, server: String?, onOpen: () -> Unit, modifier: 
         modifier.width(80.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onOpen).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Portrait(pic, a.from.name, a.from.username, size, now = a.onNow(server))
+        FriendFace(pic, a.from.name, a.from.username, size, a.onNow(server))
         Text(a.from.name.substringBefore(' ').ifBlank { a.from.username }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         NowLine(a.title)
+    }
+}
+
+/** What a face shows on its corner while they're on something: "listening" (the record, [art] its label) or "watching" (a screen, [art] the still). */
+data class OnNow(val kind: String, val art: String?, val progress: Double? = null)
+
+/**
+ * 今 A friend's face in a friends list: their [Portrait], and while they're on
+ * something, a moss ring and the thing itself on its corner (the record
+ * turning, or a small screen with the still and how far). Only friends lists
+ * show it; everywhere else a face is just a Portrait. The web draws the same
+ * (apps/portal components/friend-now.tsx FriendFace).
+ */
+@Composable
+fun FriendFace(picture: String?, name: String?, username: String?, size: Dp, now: OnNow?, modifier: Modifier = Modifier, behind: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface) {
+    if (now == null) { Portrait(picture, name, username, size, modifier); return }
+    val dark = androidx.compose.ui.graphics.Color(0xFF0D0B0A)
+    val white = androidx.compose.ui.graphics.Color.White
+    Box(modifier.size(size)) {
+        Box(Modifier.fillMaxSize().border(2.dp, Kata.moss, CircleShape).padding(size * .06f)) { Portrait(picture, name, username, size * .88f, shape = CircleShape) }
+        if (now.kind == "listening") Box(Modifier.align(Alignment.BottomEnd).offset(x = size * .13f, y = size * .1f).size(size * .53f).clip(CircleShape).background(behind), contentAlignment = Alignment.Center) {
+            Record(now.art, live = true, size = size * .47f, label = Kata.suo)
+        } else Box(
+            Modifier.align(Alignment.BottomEnd).offset(x = size * .2f, y = size * .07f).width(size * .7f).height(size * .45f).clip(RoundedCornerShape(5.dp)).background(behind).padding(2.dp)
+                .clip(RoundedCornerShape(4.dp)).background(dark),
+        ) {
+            now.art?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(start = 3.dp, end = 3.dp, bottom = 2.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(white.copy(alpha = .3f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth((now.progress ?: 0.0).toFloat().coerceIn(0f, 1f)).background(white))
+            }
+        }
     }
 }

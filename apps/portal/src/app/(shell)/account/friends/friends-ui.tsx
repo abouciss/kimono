@@ -9,7 +9,7 @@ import { JointSwitch } from "@/components/joint-switch";
 import { LineIcon, type LineIconName } from "@/components/line-icon";
 import { AppearanceFlip } from "@/components/appearance";
 import { Portrait } from "@/components/portrait";
-import { NowLine, isLiveNow, onNowOf, type FriendNowActivity, type OnNow } from "@/components/friend-now";
+import { FriendFace, NowLine, isLiveNow, onNowOf, type FriendNowActivity, type OnNow } from "@/components/friend-now";
 import { PeopleSearch } from "@/components/people-search";
 import { SilkscreenBadge } from "./silkscreen";
 import { underName, WidgetBoard, type LinkShow, type BooksExtras, type MusicExtras, type Widget } from "./widgets";
@@ -65,7 +65,7 @@ const first = (p: Person) => (p.name || p.username).split(" ")[0];
 const hrefOf = (i: Item) => i.href ?? (i.app === "watch" ? `/watch?t=${encodeURIComponent(i.itemId)}` : null);
 
 function Face({ person, size = 44, now }: { person: Person; size?: number; now?: OnNow | null }) {
-  return <Portrait name={person.name} username={person.username} picture={person.picture} size={size} now={now} />;
+  return <FriendFace person={person} size={size} now={now} />;
 }
 
 /** A title on a shelf here: the one title card every app's titles share (components/title-art). */

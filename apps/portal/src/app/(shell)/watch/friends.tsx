@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { friendsApi, type Card, type Friend, type FriendHere, type FriendRated, type FriendsPage as Page, type FriendTaste, type JoinAsk, type Person } from "./api";
 import { cx, Img, Rail, useWatch } from "./bits";
 import { Portrait } from "@/components/portrait";
-import { NowLine } from "@/components/friend-now";
+import { FriendFace, NowLine } from "@/components/friend-now";
 import { PeopleSearch } from "@/components/people-search";
 import { PosterCard } from "./home";
 import { Icon } from "./icons";
@@ -283,7 +283,7 @@ export function FriendsRow({ onJoin, onAll }: { onJoin: (partyId: string) => voi
           const r = event.currentTarget.getBoundingClientRect();
           setPicked({ f: x, x: Math.min(Math.max(16, r.left + r.width / 2 - 150), window.innerWidth - 316), y: r.bottom + 8 });
         }}>
-        <span className="kw-frt-ring"><Portrait name={x.name} username={x.username} picture={x.picture} size={76} now={x.now ? { kind: "watching", art: x.now.title.backdrop ?? x.now.title.poster, progress: x.now.progress } : null} /></span>
+        <span className="kw-frt-ring"><FriendFace person={x} size={76} now={x.now ? { kind: "watching", art: x.now.title.backdrop ?? x.now.title.poster, progress: x.now.progress } : null} /></span>
         <b>{(x.name || x.username).split(" ")[0]}</b>
         <small>{x.now ? <NowLine title={x.now.title.name} /> : x.recent[0] ? ago(x.recent[0].at) : ""}</small>
       </button>)}

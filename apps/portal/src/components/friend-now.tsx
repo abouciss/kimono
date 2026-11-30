@@ -1,5 +1,8 @@
 import { Crossing } from "./crossing";
-import { Portrait, type OnNow } from "./portrait";
+import type { CSSProperties } from "react";
+import { cx } from "@kimono/ui";
+import { Portrait } from "./portrait";
+import "./friend-now.css";
 
 /** What a friend is on right now, as lib/friends activityOf (and /api/v1/friends/activity) give it. */
 export type FriendNowActivity = {
@@ -15,7 +18,29 @@ export const isLiveNow = (a: Pick<FriendNowActivity, "kind" | "live">) => Boolea
 export const onNowOf = (a: FriendNowActivity): OnNow | null => isLiveNow(a)
   ? { kind: a.kind as OnNow["kind"], art: a.kind === "listening" ? a.cover : a.wide || a.cover, progress: a.progress } : null;
 
-export type { OnNow };
+/** What a face shows on its corner while they're on something: the record (the album for its label) or a screen (the still, how far). */
+export type OnNow = { kind: "listening" | "watching"; art: string | null; progress?: number | null };
+
+/**
+ * 今 A friend's face in a friends list: their portrait (components/portrait),
+ * and while they're on something, a moss ring in place of the ink frame and
+ * the thing itself on its corner (the record turning, or a small screen with
+ * the still and how far). Only friends lists show it; everywhere else a face
+ * is just a Portrait. The phone draws the same (apps/compose ui/FriendNow.kt).
+ */
+export function FriendFace({ person, now, size = 64, className }: { person: { username: string; name?: string | null; picture?: string | null }; now?: OnNow | null; size?: number; className?: string }) {
+  if (!now) return <Portrait name={person.name} username={person.username} picture={person.picture} size={size} className={className} />;
+  return <span className={cx("k-now-face is-on", className)} style={{ "--now-size": `${size}px` } as CSSProperties}>
+    <Portrait name={person.name} username={person.username} picture={person.picture} size={size} frame={false} />
+    {now.kind === "listening"
+      ? <span className="k-now-record" aria-hidden="true"><span className="k-now-label" style={now.art ? { backgroundImage: `url("${now.art}")` } : undefined} /></span>
+      : <span className="k-now-screen" aria-hidden="true">
+          {/* eslint-disable-next-line @next/next/no-img-element -- the title's still, served by the Portal */}
+          {now.art ? <img src={now.art} alt="" /> : null}
+          <span className="k-now-scrub"><i style={{ width: `${Math.round((now.progress ?? 0) * 100)}%` }} /></span>
+        </span>}
+  </span>;
+}
 
 /** The little bars and the title, under a name (with a face that has `now`, components/portrait). */
 export function NowLine({ title }: { title: string }) {
@@ -28,7 +53,7 @@ export function FriendNow({ activity: a, size = 64 }: { activity: FriendNowActiv
   const music = a.kind === "listening";
   return <Crossing kind="kakejiku" href={a.href ?? `/account/people/${encodeURIComponent(a.from.username)}`} className="k-now"
     aria-label={`${who} is ${music ? "listening to" : "watching"} ${a.title}`}>
-    <Portrait name={a.from.name} username={a.from.username} picture={a.from.picture} now={onNowOf(a)} size={size} frame={false} />
+    <FriendFace person={a.from} now={onNowOf(a)} size={size} />
     <span className="k-now-name">{who}</span>
     <NowLine title={a.title} />
   </Crossing>;

@@ -432,7 +432,7 @@ fun FriendCardDialog(f: Friend, m: FriendsModel, go: Go, onDismiss: () -> Unit) 
     app.kimono.watch.ui.Dialog(onDismiss = onDismiss) {
         /* Their face and name open their list and ratings. */
         Row(Modifier.fillMaxWidth().clickableScaleClipped(RoundedCornerShape(10.dp), { onDismiss(); go.friend(f.person) }), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RingFace(f.person, 56.dp, now, Night.surface2)
+            RingFace(f.person, 56.dp, null, Night.surface2)
             Column(Modifier.weight(1f)) {
                 Text(f.shown, style = ui(18, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (now != null) "Watching now" else if (last != null) "Watched ${ago(last.at)}" else "Hasn't watched anything yet", style = ui(14, color = if (now != null) Night.fg else Night.fg3))

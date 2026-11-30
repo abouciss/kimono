@@ -1,5 +1,6 @@
 "use client";
 
+import { FriendFace } from "@/components/friend-now";
 import { Crossing, useCrossTo } from "@/components/crossing";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -214,7 +215,7 @@ function FriendsListening({ friends }: { friends: FriendListening[] }) {
     <Carousel label="Friends listening" className="km-friends-row">
       {friends.map((f) => <div key={f.username} className={cx("km-friend", f.live && "km-live")}>
         <Crossing kind="kakejiku" href={`/account/people/${encodeURIComponent(f.username)}`} className="km-friend-who">
-          <Portrait name={f.name} username={f.username} picture={f.picture} size={52} now={f.live ? { kind: "listening", art: f.track.album?.cover ?? null } : null} />
+          <FriendFace person={f} size={52} now={f.live ? { kind: "listening", art: f.track.album?.cover ?? null } : null} />
           <span className="km-friend-name"><b>{f.name.split(/\s+/)[0]}</b><small>{f.live ? <><span className="km-live-dot" />Listening now</> : ago(f.at)}</small></span>
         </Crossing>
         <button type="button" className="km-friend-song" onClick={() => p.play([f.track], 0, { kind: "friend", id: f.username, title: `${f.name.split(/\s+/)[0]}'s pick` })} aria-label={`Play ${f.track.title}`}>
