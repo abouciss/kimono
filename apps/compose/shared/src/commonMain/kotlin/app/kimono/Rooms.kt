@@ -9,8 +9,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import app.kimono.ui.clickable
 import androidx.compose.foundation.background
@@ -111,31 +118,50 @@ fun appOfRoom(route: String?): RoomApp? = when (route) {
 fun RoomBar(app: RoomApp, route: String?, launcherApp: LauncherApp?, me: AccountProfile?, go: (String) -> Unit, startTask: () -> Unit, openApps: () -> Unit) {
     val accent = if (app === music) app.accent else launcherApp?.accent ?: app.accent
     AppAccentTheme(accent) {
-        val colors = ShortNavigationBarItemDefaults.colors(
-            selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer, selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.onSurface, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        @Composable fun RowScope.place(room: Room) = ShortNavigationBarItem(
-            selected = route == room.route, onClick = { if (room.action) startTask() else go(room.route) },
-            icon = { Icon(kimonoIcon(room.icon), null) }, label = { Text(room.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, colors = colors,
-            /* Every room, the bloom and You get the same share of the bar, whatever their names or how many sit each side. */
-            modifier = Modifier.weight(1f),
-        )
-        /* The bloom sits between the app's rooms (before it, after it) as one more slot of the same width. */
-        /* It stands on the screen's hem (see bottomChrome), not a whole inset above it. */
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.fillMaxWidth().bottomChrome().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val scheme = MaterialTheme.colorScheme
+        /* One slot of the bar: its icon alone, the room you're in on a soft pill of the accent. */
+        @Composable fun RowScope.slot(selected: Boolean, label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+            val lit by androidx.compose.animation.animateColorAsState(if (selected) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            Box(
+                Modifier.weight(1f).height(44.dp).clip(CircleShape).background(lit)
+                    .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (selected) scheme.primary else scheme.onSurfaceVariant) { icon() }
+            }
+        }
+        @Composable fun RowScope.place(room: Room) = slot(route == room.route, room.label, { if (room.action) startTask() else go(room.route) }) {
+            Icon(kimonoIcon(room.icon), null, Modifier.size(24.dp))
+        }
+        /*
+         * A rounded bar floating over the hem, after Instagram's: inset from the sides, lifted off
+         * the bottom on a soft shadow, icons alone. Paper, not glass: an opaque card with a hairline.
+         * The bloom sits between the app's rooms as one more slot of the same width.
+         */
+        val shape = RoundedCornerShape(28.dp)
+        Box(Modifier.fillMaxWidth().bottomChrome().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                    .shadow(14.dp, shape, ambientColor = scheme.scrim.copy(alpha = .18f), spotColor = scheme.scrim.copy(alpha = .22f))
+                    .background(scheme.surfaceContainerLowest, shape)
+                    .border(0.5.dp, scheme.outlineVariant.copy(alpha = .6f), shape)
+                    .height(60.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 app.before.forEach { place(it) }
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Every app", onClick = openApps).padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                val name = if (app.id == "kimono-code") app.name else launcherApp?.name ?: app.name
+                Box(
+                    Modifier.weight(1f).height(48.dp).clip(CircleShape).clickable(onClickLabel = "Every app", onClick = openApps).semantics { contentDescription = "$name, every app" },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (accent == null) KimonoBranch(36.dp) else InkBloom(launcherApp?.id ?: app.id, accent, launcherApp?.glyph ?: app.glyph, 42.dp)
-                    Text(if (app.id == "kimono-code") app.name else launcherApp?.name ?: app.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    if (accent == null) KimonoBranch(32.dp) else InkBloom(launcherApp?.id ?: app.id, accent, launcherApp?.glyph ?: app.glyph, 38.dp)
                 }
                 app.after.forEach { place(it) }
                 /* You is Kimono's: inside an app the bar is that app's alone. */
-                if (app === kimono) ShortNavigationBarItem(selected = route == "you", onClick = { go("you") }, icon = { Portrait(me?.picture, me?.name, me?.username, 24.dp) }, label = { Text("You") }, colors = colors, modifier = Modifier.weight(1f))
+                if (app === kimono) slot(route == "you", "You", { go("you") }) {
+                    Box(if (route == "you") Modifier.border(1.5.dp, scheme.primary, CircleShape).padding(2.dp) else Modifier) { Portrait(me?.picture, me?.name, me?.username, 26.dp) }
+                }
             }
         }
     }

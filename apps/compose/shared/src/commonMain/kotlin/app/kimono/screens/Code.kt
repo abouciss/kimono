@@ -179,9 +179,15 @@ private fun AiSidebar(code: Code, admin: Boolean, current: String?, open: (Strin
 
 @Composable
 private fun AiModalDrawer(code: Code, admin: Boolean, current: String?, open: (String) -> Unit, content: @Composable (menu: () -> Unit) -> Unit) {
-    val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    /*
+     * Chats pressed from For you or Connections comes here a fresh screen, its drawer not laid out
+     * yet, and open() on a drawer with no size does nothing: so a screen asked to arrive with its
+     * chats out starts with the drawer open, and only later presses slide it.
+     */
+    val askedOpen = remember { app.kimono.AiDrawerAsk.open.value.also { if (it) app.kimono.AiDrawerAsk.open.value = false } }
+    val drawer = androidx.compose.material3.rememberDrawerState(if (askedOpen) androidx.compose.material3.DrawerValue.Open else androidx.compose.material3.DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    LaunchedEffect(drawer) { app.kimono.AiDrawerAsk.open.collect { if (it) { app.kimono.AiDrawerAsk.open.value = false; drawer.open() } } }
+    LaunchedEffect(drawer) { app.kimono.AiDrawerAsk.open.collect { if (it) { app.kimono.AiDrawerAsk.open.value = false; androidx.compose.runtime.withFrameNanos { }; drawer.open() } } }
     androidx.compose.material3.ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
