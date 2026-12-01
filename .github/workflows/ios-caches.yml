@@ -2,8 +2,9 @@ name: iPhone build caches
 
 # Saves the iPhone builds' caches (Gradle's downloads and build cache, the
 # Kotlin/Native toolchain, MPVKit's xcframeworks) from main. A cache saved
-# under a release tag can't be read by the next tag, so release-cli.yml only
-# restores what this saves. Runs when the toolchain or dependencies change,
+# under a release tag can't be read by the next tag, and one saved by a pull
+# request by no other, so release-cli.yml and pr-build.yml only restore what
+# this saves. Runs when the toolchain or dependencies change,
 # and weekly so GitHub doesn't evict the caches after a quiet week.
 on:
   push:
@@ -39,8 +40,11 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
-          restore-keys: konan-${{ runner.os }}-
+          key: konan-v2-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
+          # The second finds the cache saved before the simulator's libraries were in it.
+          restore-keys: |
+            konan-v2-${{ runner.os }}-
+            konan-${{ runner.os }}-
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: apps/compose/watchIos/MPVKit/Frameworks
@@ -53,3 +57,8 @@ jobs:
       - name: Link the shared framework for iPhone
         working-directory: apps/compose
         run: ./gradlew :shared:linkReleaseFrameworkIosArm64 --console=plain
+      # The same for the simulator's Debug framework, which pull requests
+      # build (pr-build.yml): the simulator's libraries, compiled for Debug.
+      - name: Link the shared framework for the iPhone simulator
+        working-directory: apps/compose
+        run: ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 --console=plain

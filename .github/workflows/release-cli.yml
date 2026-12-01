@@ -259,8 +259,8 @@ jobs:
         if: steps.key.outputs.present == 'true' && steps.reuse.outputs.reused != 'true'
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
-          restore-keys: konan-${{ runner.os }}-
+          key: konan-v2-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
+          restore-keys: konan-v2-${{ runner.os }}-
       - name: Build and send to TestFlight
         if: steps.key.outputs.present == 'true' && steps.reuse.outputs.reused != 'true'
         working-directory: apps/compose/iosApp
@@ -469,8 +469,8 @@ jobs:
         if: steps.app.outputs.present == 'true' && steps.reuse.outputs.reused != 'true'
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
-          restore-keys: konan-${{ runner.os }}-
+          key: konan-v2-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
+          restore-keys: konan-v2-${{ runner.os }}-
       # libmpv's LGPL xcframeworks (about a gigabyte), fetched by checksum.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.app.outputs.present == 'true' && steps.reuse.outputs.reused != 'true'

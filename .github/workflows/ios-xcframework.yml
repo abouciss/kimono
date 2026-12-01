@@ -36,8 +36,8 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
-          restore-keys: konan-${{ runner.os }}-
+          key: konan-v2-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
+          restore-keys: konan-v2-${{ runner.os }}-
       - name: Build Shared.xcframework
         if: inputs.app != 'watch'
         working-directory: apps/compose

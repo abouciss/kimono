@@ -1,8 +1,10 @@
 name: PR build
 
 # Builds what a pull request touches: the Android apps when apps/compose
-# changes, the Portal when it (or the packages it uses) changes, the Go CLI
-# and reconciler when they change. "Checks passed" is the one check main
+# changes (unless only the iPhone apps' side did), the iPhone app when its
+# side of apps/compose changes, the Portal
+# when it (or the packages it uses) changes, the Go CLI and reconciler when
+# they change. "Checks passed" is the one check main
 # requires: it waits on the others and passes when each one passed or wasn't
 # needed, so a PR that touches only the Portal isn't held up by Android.
 on:
@@ -22,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       android: ${{ steps.diff.outputs.android }}
+      ios: ${{ steps.diff.outputs.ios }}
       portal: ${{ steps.diff.outputs.portal }}
       go: ${{ steps.diff.outputs.go }}
     steps:
@@ -38,8 +41,19 @@ jobs:
           has() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
           # A change to CI itself builds everything.
           ci='^\.github/workflows/pr-build\.yml$'
+          # The iPhone app: apps/compose without what only Android or Kimono Watch
+          # reads. A macOS runner costs ten times a Linux one, so it's kept to
+          # changes that can break it. ios-caches.yml fills the caches it reads.
+          ios=$(printf '%s\n' "$files" | grep -E "^apps/compose/|$ci|^\.github/workflows/ios-caches\.yml$" \
+            | grep -Ev '^apps/compose/(androidApp|watchAndroid|watchShared|watchIos|scripts)/|/src/android[A-Za-z]*/|\.md$' \
+            | grep -q . && echo true || echo false)
+          # The Android apps: apps/compose without what only the iPhone apps read.
+          android=$(printf '%s\n' "$files" | grep -E "^apps/compose/|$ci" \
+            | grep -Ev '^apps/compose/(iosApp|watchIos)/|/src/ios[A-Za-z]*/' \
+            | grep -q . && echo true || echo false)
           {
-            echo "android=$(has "^apps/compose/|$ci")"
+            echo "android=$android"
+            echo "ios=$ios"
             echo "portal=$(has "^(apps/portal/|packages/|patches/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|Dockerfile\.portal$)|$ci")"
             echo "go=$(has "^(cli/|infra/|scripts/|go\.(mod|sum)$|[^/]+\.go$|Dockerfile\.reconciler$|apps/portal/public/)|$ci")"
           } >> "$GITHUB_OUTPUT"
@@ -62,6 +76,55 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       # Debug builds sign with the debug key: no release key is needed here.
       - run: ./gradlew --no-daemon :androidApp:assembleDebug :watchAndroid:assembleDebug
+
+  # The iPhone app as Xcode builds it for the simulator: Debug, unsigned, so
+  # no Apple key or certificate is needed. Reads the caches ios-caches.yml
+  # saves from main (a pull request can read main's caches but its own are
+  # seen by no other, so it saves none): Gradle's downloads and build cache
+  # through setup-gradle, which only writes from main, and the Kotlin/Native
+  # toolchain with its compiled libraries. Named as that workflow's job, so
+  # Gradle's cache is found under the same name.
+  ios:
+    name: iPhone build
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.konan
+          key: konan-v2-${{ runner.os }}-${{ hashFiles('apps/compose/gradle/libs.versions.toml') }}
+          # The second finds the cache saved before the simulator's libraries were in it.
+          restore-keys: |
+            konan-v2-${{ runner.os }}-
+            konan-${{ runner.os }}-
+      # Gradle runs inside Xcode's build phase, which prints its output only
+      # once it's done: each task's time is kept to show afterwards.
+      - name: Time the Gradle tasks
+        run: mkdir -p ~/.gradle/init.d && cp .github/ci/task-times.gradle ~/.gradle/init.d/
+      - name: Build Kimono for the iPhone simulator
+        working-directory: apps/compose/iosApp
+        run: |
+          # The newest Xcode on the runner, as the release builds with.
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen
+          xcodebuild -project Kimono.xcodeproj -scheme Kimono -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" build \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Where the time went
+        if: always()
+        run: |
+          echo "Gradle tasks over a second (finished at, took, task):"
+          cat "$RUNNER_TEMP/gradle-tasks.log" 2>/dev/null || echo "  none recorded"
 
   portal:
     name: Server build (Portal)
@@ -97,7 +160,7 @@ jobs:
 
   done:
     name: Checks passed
-    needs: [changes, android, portal, go]
+    needs: [changes, android, ios, portal, go]
     if: always()
     runs-on: ubuntu-latest
     steps:
