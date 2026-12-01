@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.lifecycle.lifecycleScope
@@ -67,7 +67,10 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
             }
         }
-        setContent { KimonoApp(session, platform, shared.value) { shared.value = null } }
+        /* inside TextMenuHost, which puts Reply and Paste file in the first row of the phone's text menu */
+        setContentView(app.kimono.ui.TextMenuHost(this).apply {
+            addView(ComposeView(context).apply { setContent { KimonoApp(session, platform, shared.value) { shared.value = null } } })
+        })
     }
 
     override fun onDestroy() {
