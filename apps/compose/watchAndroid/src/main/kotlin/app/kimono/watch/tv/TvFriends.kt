@@ -174,7 +174,7 @@ fun TvHomeFriends(go: Go, onFriends: () -> Unit, modifier: Modifier = Modifier) 
             items(friends, key = { it.username }) { f ->
                 Pill(onClick = { picked = f.username }, shape = RoundedCornerShape(14.dp)) {
                     Column(Modifier.width(112.dp).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        app.kimono.watch.phone.RingFace(f.person, 88.dp, f.now != null)
+                        app.kimono.watch.phone.RingFace(f.person, 88.dp, f.now)
                         Text(f.shown.substringBefore(' '), style = ui(15, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                         Text(f.now?.title?.name ?: f.recent.firstOrNull()?.let { ago(it.at) } ?: "", style = ui(12, if (f.now != null) FontWeight.Bold else FontWeight.Normal, if (f.now != null) Night.blush else Night.fg3),
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
