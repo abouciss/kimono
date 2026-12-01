@@ -79,7 +79,10 @@ val AiChatRoutes = setOf("code", "ai/new", "ai/new/{in}", "code/{id}")
 object AiDrawerAsk { val open = kotlinx.coroutines.flow.MutableStateFlow(false) }
 
 /** One place in the bar: a room to go to, or something to do. */
-class Room(val route: String, val label: String, val icon: String, val action: Boolean = false)
+class Room(val route: String, val label: String, val icon: String, val action: Boolean = false) {
+    /** Whether this room is the one you're in: Chats for any chat, Settings for either of its halves. */
+    fun lit(here: String?) = here == route || (route == "ai/chats" && here in AiChatRoutes) || (route == "ai/memory" && here == "ai/connections")
+}
 
 class RoomApp(val id: String, val name: String, val accent: String?, val glyph: String?, val before: List<Room>, val after: List<Room> = emptyList()) {
     val rooms get() = before + after
@@ -89,7 +92,7 @@ class RoomApp(val id: String, val name: String, val accent: String?, val glyph: 
 private val kimono = RoomApp("kimono", "Kimono", null, null, listOf(Room("home", "Home", "home")))
 private val drive = RoomApp("kimono-drive", "Drive", "#5f5596", "file", listOf(Room("drive", "Spaces", "folder")), listOf(Room("trash", "Trash", "trash")))
 /* Kimono AI's bar: Chats (it slides the drawer out) and For you left of the bloom, Connections right; the bloom leads to every other app. */
-private val code = RoomApp(app.kimono.data.Code.APP_ID, "Kimono AI", "#2c7783", "code", listOf(Room("ai/chats", "Chats", "chat", action = true), Room("ai/memory", "For you", "spark")), listOf(Room("ai/connections", "Connections", "link")))
+private val code = RoomApp(app.kimono.data.Code.APP_ID, "Kimono AI", "#2c7783", "code", listOf(Room("ai/chats", "Chats", "chat", action = true)), listOf(Room("ai/memory", "Settings", "cog")))
 private val vpn = RoomApp("kimono-vpn", "VPN", "#2f6b7a", "mesh", listOf(Room("vpn", "Devices", "phone"), Room("vpn/people", "People", "person")), listOf(Room("vpn/connect", "Connect", "link")))
 
 /* Notes, as its mockup has it: Home (all notes), the bloom, Search. */
@@ -134,7 +137,7 @@ fun RoomBar(app: RoomApp, route: String?, launcherApp: LauncherApp?, me: Account
                 CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (selected) scheme.primary else scheme.onSurfaceVariant) { icon() }
             }
         }
-        @Composable fun RowScope.place(room: Room) = slot(route == room.route || (room.route == "ai/chats" && route in AiChatRoutes), room.label, { if (room.action) startTask() else go(room.route) }) {
+        @Composable fun RowScope.place(room: Room) = slot(room.lit(route), room.label, { if (room.action) startTask() else go(room.route) }) {
             Icon(kimonoIcon(room.icon), null, Modifier.size(24.dp))
         }
         /*
@@ -248,7 +251,7 @@ fun RoomRail(
                     ) {
                         app.rooms.forEach { room ->
                             NavigationRailItem(
-                                selected = route == room.route, onClick = { if (room.action) startTask() else go(room.route) },
+                                selected = room.lit(route), onClick = { if (room.action) startTask() else go(room.route) },
                                 icon = { Icon(kimonoIcon(room.icon), null) }, label = { Text(room.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, colors = colors,
                             )
                         }

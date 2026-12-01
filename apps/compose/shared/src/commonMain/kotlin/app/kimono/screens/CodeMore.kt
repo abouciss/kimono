@@ -2,6 +2,14 @@
 
 package app.kimono.screens
 
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
@@ -117,7 +125,7 @@ private fun rememberConn(code: Code, platform: Platform): Conn {
 }
 
 @Composable
-fun ConnectionsScreen(code: Code, platform: Platform, back: () -> Unit, open: (String) -> Unit) {
+fun ConnectionsScreen(code: Code, platform: Platform, back: () -> Unit, top: (@Composable () -> Unit)? = null, open: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val conn = rememberConn(code, platform)
     val time = ticking(false)
@@ -161,7 +169,7 @@ fun ConnectionsScreen(code: Code, platform: Platform, back: () -> Unit, open: (S
             turning = false
         }
     }
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("Connections", onBack = back, mark = { AiMark(code, 32.dp) }) }) { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = top ?: { KimonoTopBar("Connections", onBack = back, mark = { AiMark(code, 32.dp) }) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             if (conn.problem != null) item { Problem(conn.problem) }
             when {
@@ -331,7 +339,7 @@ fun AppConnectionScreen(code: Code, platform: Platform, slug: String, back: () -
 /* ── memory: the person's instructions, and what it keeps about them ── */
 
 @Composable
-fun MemoryScreen(code: Code, back: () -> Unit) {
+fun MemoryScreen(code: Code, back: () -> Unit, top: (@Composable () -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     var profile by remember { mutableStateOf<CodeProfile?>(null) }
     var draft by remember { mutableStateOf<String?>(null) }
@@ -362,7 +370,7 @@ fun MemoryScreen(code: Code, back: () -> Unit) {
         problem = null
         scope.launch { try { profile = code.remember(adding.trim()); adding = "" } catch (p: KimonoProblem) { problem = p.message } }
     }
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("For you", onBack = back, mark = { AiMark(code, 32.dp) }) }) { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = top ?: { KimonoTopBar("For you", onBack = back, mark = { AiMark(code, 32.dp) }) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             if (problem != null) item { Problem(problem) }
             val p = profile
@@ -605,6 +613,50 @@ private fun MarketSkillSheet(code: Code, s: app.kimono.data.SkillChoice, onDismi
                 if (s.custom?.editable == true) Seal("Take it down", compact = true, tone = SealTone.Quiet, enabled = !busy, onClick = { run { code.changeSkill(s.id, s.name, s.description, s.kind, s.custom.body.orEmpty(), false) } })
                 Spacer(Modifier.weight(1f))
                 Seal(if (s.enabled) "Remove" else "Add", tone = if (s.enabled) SealTone.Quiet else SealTone.Primary, onClick = { onFlip(!s.enabled) })
+            }
+        }
+    }
+}
+
+/**
+ * Kimono AI's Settings: For you (instructions, memory, skills) and Connections under one title,
+ * a segmented control between them. Switching is instant: each half stays composed once seen,
+ * the hidden one only not laid out, so neither reloads or loses its place.
+ */
+@Composable
+fun AiSettingsScreen(code: Code, platform: Platform, start: String, back: () -> Unit, open: (String) -> Unit) {
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(start) }
+    val seen = remember { mutableStateMapOf(start to true) }
+    val top: @Composable () -> Unit = { SettingsHead(tab) { tab = it; seen[it] = true } }
+    Box(Modifier.fillMaxSize()) {
+        if (seen["memory"] == true) Box(Modifier.fillMaxSize().shownIf(tab == "memory")) { MemoryScreen(code, back, top) }
+        if (seen["connections"] == true) Box(Modifier.fillMaxSize().shownIf(tab == "connections")) { ConnectionsScreen(code, platform, back, top, open) }
+    }
+}
+
+/** Composed but not laid out: not drawn, not touchable, its state kept. */
+private fun Modifier.shownIf(shown: Boolean): Modifier = if (shown) this else layout { _, _ -> layout(0, 0) {} }
+
+@Composable
+private fun SettingsHead(tab: String, choose: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().background(scheme.surface).windowInsetsPadding(WindowInsets.statusBars)
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineLarge.copy(fontFamily = MaterialTheme.typography.headlineSmall.fontFamily), modifier = Modifier.padding(start = 2.dp, bottom = 14.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(CircleShape).background(scheme.surfaceContainerHigh).padding(4.dp).selectableGroup(),
+        ) {
+            listOf("memory" to "For you", "connections" to "Connections").forEach { (key, label) ->
+                val on = tab == key
+                val fill by androidx.compose.animation.animateColorAsState(if (on) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                val ink by androidx.compose.animation.animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant)
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(CircleShape).background(fill)
+                        .selectable(selected = on, role = Role.Tab) { choose(key) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1) }
             }
         }
     }
