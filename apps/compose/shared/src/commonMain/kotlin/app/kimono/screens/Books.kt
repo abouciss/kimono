@@ -2,6 +2,8 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.keyboardAwayOnDrag
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.animateContentSize
@@ -484,6 +486,7 @@ fun BooksSearchScreen(books: Books, platform: app.kimono.data.Platform, back: ()
                     }
                     BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(),
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp).focusRequester(focus),
                         decorationBox = { inner -> Box { if (query.isEmpty()) Text("Title, author or ISBN", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); inner() } })
                     if (looking) InkLoader(size = 28.dp, modifier = Modifier.padding(end = 10.dp))
@@ -494,7 +497,7 @@ fun BooksSearchScreen(books: Books, platform: app.kimono.data.Platform, back: ()
                 list == null -> Text("Books, authors, or the ISBN on the back.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                 list.isEmpty() && !looking -> Text("Nothing for “${query.trim()}” yet. Books keeps looking.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                 else -> LazyVerticalGrid(GridCells.Adaptive(108.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(28.dp), modifier = Modifier.bottomChrome()) {
+                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(28.dp), modifier = Modifier.bottomChrome().imePadding().keyboardAwayOnDrag()) {
                     items(list, key = { it.key }) { b -> BookTile(b, caption = b.author) { open = b.key } }
                 }
             }
@@ -935,7 +938,7 @@ private fun PlaceDialog(title: String, fraction: Double, pages: Int?, onDismiss:
                 label = { Text(if (byPage) "Page" else "Percent") },
                 suffix = { Text(if (byPage) "of $pages" else "%") },
                 singleLine = true, isError = typed.isNotEmpty() && next == null,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (byPage && pages != null && value != null && value >= pages) Text("That's the end: it'll move to Read.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

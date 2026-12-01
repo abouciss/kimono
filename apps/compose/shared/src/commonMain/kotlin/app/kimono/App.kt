@@ -283,7 +283,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
     LaunchedEffect(driveOn) {
         val on = driveOn ?: return@LaunchedEffect
         platform.driveAvailable(on)
-        if (!on && route != null && route !in setOf("home", "you", "details", "devices", "password", "code", "code/{id}", "code/{id}/app", "ai/new", "ai/new/{in}", "ai/connections", "ai/connections/{app}", "ai/memory", "ai/archived", "ai/a/{token}", "ai/c/{token}", "manage", "manage/{id}", "friends", "people/{username}", "vpn", "vpn/people", "vpn/connect", "app/{id}", "notes", "notes/{notebook}", "note/{id}", "books", "books/shelf", "books/search", "books/downloads", "prayer", "prayer/days") && !route.startsWith("music")) goTab("home")
+        if (!on && route != null && route !in setOf("home", "you", "details", "devices", "password", "code", "code/{id}", "code/{id}/app", "ai/new", "ai/new/{in}", "ai/connections", "ai/connections/{app}", "ai/memory", "ai/archived", "ai/a/{token}", "ai/c/{token}", "manage", "manage/{id}", "friends", "people/{username}", "vpn", "vpn/people", "vpn/connect", "app/{id}", "notes", "notes/{notebook}", "notes-shared", "note/{id}", "books", "books/shelf", "books/search", "books/downloads", "prayer", "prayer/days") && !route.startsWith("music")) goTab("home")
     }
     /*
      * A wide window (an iPad, or a big Split View half) stands the rooms up the left edge
@@ -298,7 +298,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
     val launcherOfRoom = model.drive.launcher.collectAsState().value?.firstOrNull { it.id == roomApp?.id }
     /* Kimono's suite down the rail, the same in every app. */
     val railApps = model.drive.launcher.collectAsState().value?.let { app.kimono.screens.suiteOf(it) }.orEmpty()
-    fun roomGo(to: String) { if (to == "notes") notes.go(app.kimono.screens.NotePlace.All); goTab(to) }
+    fun roomGo(to: String) { if (to == "notes") notes.go(app.kimono.screens.NotePlace.All); if (to == "notes-shared") notes.go(app.kimono.screens.NotePlace.Shared); goTab(to) }
     /*
      * Read where we are from the nav when pressed, never from this composition: the bar keeps
      * the first press handler it was given, and a route captured then (Home) made Chats do
@@ -485,6 +485,15 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             /* Notes: the list with its drawer of notebooks, and a note full screen over it. */
             fun notesAccent() = model.drive.launcher.value?.firstOrNull { it.id == app.kimono.data.Notes.APP_ID }?.accent ?: "#b56d78"
             composable("notes") {
+                AppAccentTheme(notesAccent()) {
+                    NotesWithNote(notes, platform, me?.username, openFull = { nav.navigate("note/$it") }) { open ->
+                        app.kimono.screens.NotesScreen(notes, platform, notesAccent(), admin, me?.username, back = { goTab("home") }, open = open) { nav.navigate(it) }
+                    }
+                }
+            }
+            /* What others shared with you, a room of its own in the bar. */
+            composable("notes-shared") {
+                LaunchedEffect(Unit) { notes.go(app.kimono.screens.NotePlace.Shared) }
                 AppAccentTheme(notesAccent()) {
                     NotesWithNote(notes, platform, me?.username, openFull = { nav.navigate("note/$it") }) { open ->
                         app.kimono.screens.NotesScreen(notes, platform, notesAccent(), admin, me?.username, back = { goTab("home") }, open = open) { nav.navigate(it) }

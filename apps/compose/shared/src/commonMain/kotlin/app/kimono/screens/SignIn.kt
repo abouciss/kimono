@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.keyboardAwayOnTap
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -96,7 +97,7 @@ fun SignInScreen(session: Session, rememberedServer: String?) {
     /* Kimono's branch on Material's flower, turning slowly: the bloom that greets you. */
     val turn = rememberInfiniteTransition()
     val angle by turn.animateFloat(0f, 360f, infiniteRepeatable(tween(24_000, easing = LinearEasing)))
-    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().keyboardAwayOnTap()) {
         Column(
             Modifier.fillMaxWidth().align(Alignment.Center).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

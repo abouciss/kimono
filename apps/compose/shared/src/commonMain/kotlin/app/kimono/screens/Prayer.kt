@@ -775,12 +775,13 @@ private fun PlaceSheet(prayers: Prayers, platform: Platform, mine: PrayerMine?, 
         }
     }
     InkSheet(onDismissRequest = done, seed = "prayer-place") {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             InkTitle("Your place", "lk-pin")
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(kimonoIcon("search"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(),
                         textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                         decorationBox = { inner -> Box { if (query.isEmpty()) Text("Mosque, city or link", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp); inner() } })

@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,14 +83,14 @@ fun PasswordScreen(session: Session, me: AccountProfile?, back: () -> Unit) {
             })
         }
     }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedTextField(current, { current = it }, label = { Text("Current password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(next, { next = it }, label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+        Column(Modifier.aboveKeyboard(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedTextField(current, { current = it }, label = { Text("Current password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, imeAction = androidx.compose.ui.text.input.ImeAction.Next))
+            OutlinedTextField(next, { next = it }, label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, imeAction = androidx.compose.ui.text.input.ImeAction.Next))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Rule(rules.long, "At least $PASSWORD_MIN_LENGTH characters")
                 Rule(rules.notName, "Not your name or username")
             }
-            OutlinedTextField(again, { again = it }, label = { Text("Type it again") }, singleLine = true, isError = again.isNotEmpty() && again != next, visualTransformation = PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(again, { again = it }, label = { Text("Type it again") }, singleLine = true, isError = again.isNotEmpty() && again != next, visualTransformation = PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
             if (again.isNotEmpty() && again != next) Problem("The two new passwords don’t match.")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Sign out everywhere, this phone too", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

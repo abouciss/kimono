@@ -479,7 +479,7 @@ private fun Gallery(real: BoardData, friends: Friends, onClose: () -> Unit, onPi
                     }
                 }
             }
-        } else Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        } else Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val kd = k.kind
             fun pick(size: String, config: Map<String, String>) = onPick(Widget(newId(), kd, size, config))
             when (kd) {
@@ -512,7 +512,7 @@ private fun Finder(label: String, example: String, missing: String, search: susp
         delay(260)
         try { found = search(q); problem = null } catch (_: KimonoProblem) { problem = missing } catch (_: Exception) { problem = missing }
     }
-    OutlinedTextField(q, { q = it }, label = { Text(label) }, placeholder = { Text(example) }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(q, { q = it }, label = { Text(label) }, placeholder = { Text(example) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
     Problem(problem)
     Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         found.orEmpty().forEach { f -> FoundRow(f) { onPick(f) } }
@@ -581,7 +581,7 @@ private fun StatusMaker(onPick: (String, String) -> Unit) {
             ) { Text(e, fontSize = 22.sp) }
         }
     }
-    OutlinedTextField(text, { if (it.length <= 60) text = it }, label = { Text("Status") }, placeholder = { Text("In a city pop phase") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(text, { if (it.length <= 60) text = it }, label = { Text("Status") }, placeholder = { Text("In a city pop phase") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
     Seal("Add", compact = true, onClick = { onPick(emoji, text.trim()) })
 }
 
@@ -591,7 +591,7 @@ private fun ClockMaker(onPick: (String) -> Unit) {
     val zones = remember { allZones().ifEmpty { listOf(here) } }
     var zone by remember { mutableStateOf(here) }
     var typed by remember { mutableStateOf("") }
-    OutlinedTextField(typed, { typed = it }, label = { Text("Where you are") }, placeholder = { Text(here.replace('_', ' ')) }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(typed, { typed = it }, label = { Text("Where you are") }, placeholder = { Text(here.replace('_', ' ')) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
     val shown = zones.filter { typed.isBlank() || it.replace('_', ' ').contains(typed.trim(), ignoreCase = true) }.let { if (typed.isBlank()) listOf(here) + it.filter { z -> z != here } else it }.take(40)
     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
         shown.forEach { z ->
@@ -609,7 +609,7 @@ private fun CountdownMaker(onPick: (String, String) -> Unit) {
     var label by remember { mutableStateOf("") }
     var date by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
-    OutlinedTextField(label, { if (it.length <= 40) label = it }, label = { Text("What's coming") }, placeholder = { Text("Japan trip") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(label, { if (it.length <= 40) label = it }, label = { Text("What's coming") }, placeholder = { Text("Japan trip") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
     Seal(if (date.isBlank()) "Pick the day" else epochDayOf(date)?.let(::longDate) ?: date, compact = true, tone = SealTone.Quiet, icon = "clock", onClick = { picking = true })
     Seal("Add", compact = true, enabled = date.isNotBlank(), onClick = { onPick(label.trim(), date) })
     if (picking) {
@@ -628,13 +628,13 @@ private fun QuoteMaker(onPick: (String, String) -> Unit) {
     var text by remember { mutableStateOf("") }
     var by by remember { mutableStateOf("") }
     OutlinedTextField(text, { if (it.length <= 200) text = it }, label = { Text("The words") }, minLines = 3, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(by, { if (it.length <= 60) by = it }, label = { Text("Who said it") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(by, { if (it.length <= 60) by = it }, label = { Text("Who said it") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
     Seal("Add", compact = true, enabled = text.isNotBlank(), onClick = { onPick(text.trim(), by.trim()) })
 }
 
 @Composable
 private fun GoalMaker(onPick: (String) -> Unit) {
     var goal by remember { mutableStateOf("12") }
-    OutlinedTextField(goal, { goal = it.filter(Char::isDigit).take(3) }, label = { Text("Books you mean to read this year") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(goal, { goal = it.filter(Char::isDigit).take(3) }, label = { Text("Books you mean to read this year") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
     Seal("Add", compact = true, onClick = { onPick((goal.toIntOrNull() ?: 0).coerceIn(0, 999).toString()) })
 }

@@ -2,6 +2,8 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
+import app.kimono.ui.keyboardAwayOnDrag
 import app.kimono.ui.InkDialog
 import app.kimono.ui.InkConfirm
 import app.kimono.ui.InkTitle
@@ -470,18 +472,18 @@ private fun NotesList(model: NotesModel, platform: app.kimono.data.Platform, acc
                 ListHeadButton("menu", "Notebooks", onClick = menu)
                 if (searching) BasicTextField(
                     query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(),
                     modifier = Modifier.weight(1f).focusRequester(focus),
                     decorationBox = { field -> Box { if (query.isEmpty()) Text("Search notes", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); field() } },
                 ) else Column(Modifier.weight(1f).padding(start = 2.dp)) {
                     val small = when (place) {
-                        NotePlace.All -> null
+                        NotePlace.All, NotePlace.Shared -> null
                         is NotePlace.InNotebook -> if (notebook?.sharedWithYou == true) "Shared with you" else "Notes"
                         is NotePlace.InSection -> section?.let { model.notebook(it.notebookId)?.name } ?: "Notes"
                     }
                     if (small != null) Text(small, fontSize = 11.5.sp, lineHeight = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 3.dp))
                     Text(
-                        when (place) { NotePlace.All -> "Notes"; is NotePlace.InSection -> section?.name.orEmpty(); is NotePlace.InNotebook -> notebook?.name.orEmpty() },
+                        when (place) { NotePlace.All -> "Notes"; NotePlace.Shared -> "Shared with you"; is NotePlace.InSection -> section?.name.orEmpty(); is NotePlace.InNotebook -> notebook?.name.orEmpty() },
                         fontFamily = MaterialTheme.typography.headlineMedium.fontFamily, fontSize = 18.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
                         color = plumColor(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -505,7 +507,7 @@ private fun NotesList(model: NotesModel, platform: app.kimono.data.Platform, acc
     ) { padding ->
         val library = model.library
         val shown = if (searching) model.notesIn(NotePlace.All).filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) || it.excerpt.contains(query.trim(), ignoreCase = true) } else model.notesIn(place)
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.aboveKeyboard(padding).fillMaxSize().keyboardAwayOnDrag()) {
             when {
                 library == null && model.problem == "Notes isn't switched on." -> NotesQuiet("off", "Notes isn't switched on.") {
                     if (admin) Seal("Open its page", compact = true, onClick = { go("manage/${Notes.APP_ID}") })
@@ -514,7 +516,7 @@ private fun NotesList(model: NotesModel, platform: app.kimono.data.Platform, acc
                 library == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { InkLoader() }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 0.dp, bottom = 120.dp)) {
                     if (shown.isEmpty()) item(key = "quiet-${place.key}-$searching") {
-                        NotesQuiet(if (searching) "search" else place.key, when { searching && query.isNotBlank() -> "No notes match."; place is NotePlace.InSection -> "Nothing here yet."; else -> "Your notes will be here." }) {
+                        NotesQuiet(if (searching) "search" else place.key, when { searching && query.isNotBlank() -> "No notes match."; place is NotePlace.InSection -> "Nothing here yet."; place == NotePlace.Shared -> "What people share with you will be here."; else -> "Your notes will be here." }) {
                             if (!searching && model.canWrite(place)) TextButton(onClick = { open(model.startNew(place)) }) {
                                 Icon(kimonoIcon("plus"), null, modifier = Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("New note")
                             }
@@ -667,7 +669,8 @@ internal fun NewNotebookSheet(model: NotesModel, onDismiss: () -> Unit, made: (S
     InkSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             InkTitle("New notebook", icon = "notes")
-            androidx.compose.material3.OutlinedTextField(name, { name = it; problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedTextField(name, { name = it; problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
             if (writable.size > 1) LazyColumn(Modifier.heightIn(max = 280.dp)) {
                 items(writable, key = { it.id }) { each ->
                     NotesRow(selected = each.id == chosen, onClick = { space = each.id }, lead = { InkCrest(each.crest, each.color, 24.dp, seed = each.id) }) {

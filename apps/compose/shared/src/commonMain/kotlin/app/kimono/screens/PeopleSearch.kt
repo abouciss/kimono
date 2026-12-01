@@ -62,6 +62,7 @@ fun PeopleSearch(
             typed, { typed = it }, placeholder = { Text(placeholder) }, singleLine = true,
             leadingIcon = { Icon(kimonoIcon("search"), null, modifier = Modifier.size(18.dp)) },
             shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(),
         )
         when {
             q.isEmpty() -> {}

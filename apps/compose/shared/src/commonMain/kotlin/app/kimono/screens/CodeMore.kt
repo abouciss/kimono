@@ -2,6 +2,8 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
+import app.kimono.ui.keyboardAwayOnDrag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
@@ -162,7 +164,7 @@ fun ConnectionsScreen(code: Code, platform: Platform, back: () -> Unit, open: (S
         }
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("Connections", onBack = back, mark = { AiMark(code, 32.dp) }) }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        LazyColumn(Modifier.aboveKeyboard(padding).fillMaxSize().keyboardAwayOnDrag(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             if (conn.problem != null) item { Problem(conn.problem) }
             when {
                 state == null && conn.problem == null -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { InkLoader() } }
@@ -223,7 +225,7 @@ fun ConnectionsScreen(code: Code, platform: Platform, back: () -> Unit, open: (S
                         OutlinedTextField(
                             query, { query = it }, singleLine = true, placeholder = { Text("Search apps") },
                             leadingIcon = { Icon(kimonoIcon("search"), null, modifier = Modifier.size(20.dp)) },
-                            shape = CircleShape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            shape = CircleShape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         )
                     }
@@ -362,8 +364,9 @@ fun MemoryScreen(code: Code, back: () -> Unit) {
         problem = null
         scope.launch { try { profile = code.remember(adding.trim()); adding = "" } catch (p: KimonoProblem) { problem = p.message } }
     }
+    val putAway = app.kimono.ui.rememberPutAway()
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("For you", onBack = back, mark = { AiMark(code, 32.dp) }) }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        LazyColumn(Modifier.aboveKeyboard(padding).fillMaxSize().keyboardAwayOnDrag(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             if (problem != null) item { Problem(problem) }
             val p = profile
             if (p == null && problem == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { InkLoader() } }
@@ -380,7 +383,7 @@ fun MemoryScreen(code: Code, back: () -> Unit) {
                             Text(if (saved) "Saved" else "${instructions.length} / 4000", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                             if (changed) Seal("Undo", compact = true, tone = SealTone.Quiet, onClick = { draft = null })
                             Seal("Save", compact = true, busy = saving, enabled = changed, onClick = {
-                                saving = true; problem = null
+                                putAway(); saving = true; problem = null
                                 scope.launch { try { profile = code.saveInstructions(instructions); draft = null; saved = true } catch (e: KimonoProblem) { problem = e.message }; saving = false }
                             })
                         }
@@ -501,9 +504,9 @@ private fun SkillSheet(code: Code, skill: app.kimono.data.SkillChoice, admin: Bo
         scope.launch { try { done(work()) } catch (e: KimonoProblem) { problem = e.message }; busy = false }
     }
     app.kimono.ui.InkSheet(onDismissRequest = onDismiss, seed = "skill-${skill.id}") {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             app.kimono.ui.InkTitle(if (creating) "New skill" else "Skill", icon = if (creating) "plus" else "edit")
-            OutlinedTextField(name, { name = it.take(60); problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it.take(60); problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
             OutlinedTextField(description, { description = it.take(300); problem = null }, label = { Text("What it's for") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

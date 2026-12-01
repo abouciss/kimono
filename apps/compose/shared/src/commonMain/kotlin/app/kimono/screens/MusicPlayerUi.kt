@@ -2,6 +2,9 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.keyboardAwayOnDrag
+import app.kimono.ui.keyboardAwayOnTap
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -503,7 +506,9 @@ private fun TogetherPanel(player: MusicPlayer, go: MusicGo) {
     val view = party.view
     var text by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { party.unread = 0 }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    fun send() { if (text.isNotBlank()) { party.say(text); text = "" } }
+    /* The chat's field rides on the keyboard; a tap off it, or a drag of the chat, puts the keyboard away. */
+    Column(Modifier.fillMaxSize().imePadding().keyboardAwayOnTap().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
                 view?.members?.take(6)?.forEach { m -> val who = party.people[m.username]; Box { Portrait(who?.picture, who?.name, m.username, 32.dp); if (m.state == "loading") LoadingIndicator(Modifier.size(32.dp)) } }
@@ -526,7 +531,7 @@ private fun TogetherPanel(player: MusicPlayer, go: MusicGo) {
         }
         val chatState = rememberLazyListState()
         LaunchedEffect(party.chat.size) { if (party.chat.isNotEmpty()) chatState.animateScrollToItem(party.chat.lastIndex) }
-        LazyColumn(Modifier.weight(1f), state = chatState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f).keyboardAwayOnDrag(), state = chatState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (party.chat.isEmpty()) item { Text("Say something to everyone here.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp)) }
             itemsIndexed(party.chat, key = { _, c -> c.id }) { _, c ->
                 val who = party.people[c.username]
@@ -540,8 +545,10 @@ private fun TogetherPanel(player: MusicPlayer, go: MusicGo) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(text, { text = it.take(500) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Say something") }, shape = RoundedCornerShape(24.dp))
-            IconButton(onClick = { party.say(text); text = "" }, enabled = text.isNotBlank()) { Icon(kimonoIcon("send"), "Send") }
+            OutlinedTextField(text, { text = it.take(500) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Say something") }, shape = RoundedCornerShape(24.dp),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send() }))
+            IconButton(onClick = ::send, enabled = text.isNotBlank()) { Icon(kimonoIcon("send"), "Send") }
         }
     }
 }

@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -246,10 +247,12 @@ fun DetailsScreen(session: Session, me: AccountProfile?, back: () -> Unit) {
             })
         }
     }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
-            if (emailChanged) OutlinedTextField(current, { current = it }, label = { Text("Current password") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+        Column(Modifier.aboveKeyboard(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, imeAction = androidx.compose.ui.text.input.ImeAction.Next))
+            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email, autoCorrectEnabled = false, imeAction = if (emailChanged) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
+            if (emailChanged) OutlinedTextField(current, { current = it }, label = { Text("Current password") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
             OutlinedTextField(me?.username ?: "", {}, label = { Text("Username") }, enabled = false, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
             Problem(problem)
         }

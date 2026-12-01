@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
 import app.kimono.ui.isLiveNow
 import app.kimono.ui.onNow
 import app.kimono.data.Book
@@ -194,10 +195,23 @@ fun FriendsScreen(friends: Friends, open: (String) -> Unit, back: () -> Unit) {
         try { friends.change(type, username); if (type == "ask") typed = ""; load() } catch (p: KimonoProblem) { problem = p.message }
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("Friends", onBack = back) }) { padding ->
-        KimonoRefresh(refreshing, onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } }, modifier = Modifier.padding(padding).fillMaxSize()) {
+        KimonoRefresh(refreshing, onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } }, modifier = Modifier.aboveKeyboard(padding).fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Box(Modifier.padding(horizontal = 16.dp)) { Problem(problem) }
                 val now: FriendsList? = list
+                /* Finding someone to add is at the top, its results right under it, clear of the keyboard. */
+                OutlinedTextField(
+                    typed, { typed = it }, placeholder = { Text("Add a friend by name") }, singleLine = true, colors = kataFieldColors(),
+                    leadingIcon = { Icon(kimonoIcon("search"), null, modifier = Modifier.size(20.dp)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search), keyboardActions = app.kimono.ui.putAwayActions(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp),
+                )
+                val asking = now?.asking ?: emptyList()
+                if (typed.trim().length >= 2 && found.isNotEmpty()) PeopleGroup(found, { "@${it.username}" }) { p -> Seal("Ask", compact = true, onClick = { change("ask", p.username) }) }
+                if (asking.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    PeopleGroup(asking, { "Asked" }) { p -> Seal("Take back", compact = true, tone = SealTone.Quiet, onClick = { change("remove", p.username) }) }
+                }
                 if (now == null && problem == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { InkLoader() }
                 if (now != null && now.asked.isNotEmpty()) {
                     GroupLabel("Asked to be friends")
@@ -228,19 +242,6 @@ fun FriendsScreen(friends: Friends, open: (String) -> Unit, back: () -> Unit) {
                 if (now != null) {
                     if (now.friends.isEmpty()) Text("No friends yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 28.dp))
                     else PeopleGroup(now.friends, { it.bio.ifBlank { "@${it.username}" } }, onOpen = { open("people/${it.username}") }, now = on, server = friends.server)
-                }
-                GroupLabel("Add friends")
-                OutlinedTextField(
-                    typed, { typed = it }, placeholder = { Text("Name") }, singleLine = true, colors = kataFieldColors(),
-                    leadingIcon = { Icon(kimonoIcon("search"), null, modifier = Modifier.size(20.dp)) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                val asking = now?.asking ?: emptyList()
-                if (typed.trim().length >= 2 && found.isNotEmpty()) PeopleGroup(found, { "@${it.username}" }) { p -> Seal("Ask", compact = true, onClick = { change("ask", p.username) }) }
-                if (asking.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    PeopleGroup(asking, { "Asked" }) { p -> Seal("Take back", compact = true, tone = SealTone.Quiet, onClick = { change("remove", p.username) }) }
                 }
                 Spacer(Modifier.height(32.dp))
             }

@@ -3,6 +3,8 @@ package app.kimono.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,9 +67,10 @@ fun InkDialog(
             shadowElevation = 12.dp,
             modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp).fillMaxWidth(),
         ) {
-            Column(Modifier.inkBleed("dialog:$title", tint).padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
+            /* A tap on the paper puts the keyboard away (a tap off it would close the dialog and lose what's typed); a tall one scrolls above the keyboard, its seals kept in sight. */
+            Column(Modifier.keyboardAwayOnTap().inkBleed("dialog:$title", tint).padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
                 InkTitle(title, icon, tint)
-                Column(Modifier.padding(top = 20.dp)) { content() }
+                Column(Modifier.padding(top = 20.dp).weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically, content = actions)
             }
         }

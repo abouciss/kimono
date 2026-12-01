@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,7 +87,7 @@ fun KimonoReadScreen(session: Session, back: () -> Unit) {
     }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("Kimono Reader", onBack = back) }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.aboveKeyboard(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Your phone does the typing. The reader never asks for anything.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Step(1, "On the reader, open Library › Kimono Reader. It shows a Wi-Fi called Kimono Reader-….")
             Step(2, "Join that Wi-Fi on this phone: scan the QR code on the reader, or pick it in Wi-Fi settings. If a sign-in sheet opens, close it.")
@@ -95,7 +96,7 @@ fun KimonoReadScreen(session: Session, back: () -> Unit) {
 
             Text("Reader showing a code?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) }, label = { Text("Pairing code") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.weight(1f))
+                OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) }, label = { Text("Pairing code") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.weight(1f))
                 Seal("Pair", compact = true, busy = busy, enabled = code.length == 6, onClick = {
                     busy = true
                     problem = null

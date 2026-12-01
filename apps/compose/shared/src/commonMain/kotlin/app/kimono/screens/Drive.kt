@@ -751,23 +751,26 @@ internal fun NameDialog(title: String, action: String, initial: String, onDismis
     var name by remember { mutableStateOf(initial) }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val confirm: () -> Unit = {
+        scope.launch {
+            busy = true
+            try { onConfirm(name.trim()) } catch (p: KimonoProblem) { problem = p.message }
+            busy = false
+        }
+    }
     InkDialog(
         title = title,
         icon = if (title.startsWith("New")) "plus" else "edit",
         onDismiss = onDismiss,
         actions = {
             Seal("Cancel", compact = true, tone = SealTone.Quiet, onClick = onDismiss)
-            Seal(action, compact = true, busy = busy, enabled = name.isNotBlank(), onClick = {
-                scope.launch {
-                    busy = true
-                    try { onConfirm(name.trim()) } catch (p: KimonoProblem) { problem = p.message }
-                    busy = false
-                }
-            })
+            Seal(action, compact = true, busy = busy, enabled = name.isNotBlank(), onClick = confirm)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it; problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it; problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (name.isNotBlank() && !busy) confirm() }))
             Problem(problem)
         }
     }

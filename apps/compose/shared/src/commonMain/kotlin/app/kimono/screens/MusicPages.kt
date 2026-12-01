@@ -280,7 +280,7 @@ fun MusicPlaylistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -
         app.kimono.ui.InkDialog("Rename", onDismiss = { renaming = false }, actions = {
             Seal("Cancel", { renaming = false }, tone = SealTone.Quiet, compact = true)
             Seal("Save", { renaming = false; change { player.music.renamePlaylist(id, name.trim()) } }, compact = true, enabled = name.isNotBlank())
-        }) { OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp)) }
+        }) { OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions()) }
     }
     if (deleting && p != null) app.kimono.ui.InkConfirm(
         title = "Delete “${p.name}”?", text = if (p.joined.isNotEmpty()) "It goes for everyone it's shared with. The songs stay in Music." else "The songs in it stay in Music.", action = "Delete", danger = true, icon = "trash",

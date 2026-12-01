@@ -2,6 +2,8 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
+import app.kimono.ui.putAwayActions
 import app.kimono.ui.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -158,7 +160,7 @@ fun AppScreen(admin: AppAdmin, id: String, back: () -> Unit) {
             when {
                 shown == null && problem == null -> Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) { InkLoader() }
                 shown == null -> Box(Modifier.padding(padding).padding(24.dp)) { Problem(problem) }
-                else -> Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
+                else -> Column(Modifier.aboveKeyboard(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
                     AppHeader(shown)
                     if (!shown.configured || shown.setup == null) {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -248,7 +250,7 @@ private fun SetupView(app: ManagedApp, busy: Boolean, save: (Boolean, String, St
     val domains = remember(setup) { mutableStateMapOf<String, String>().apply { setup.tunnels.forEach { put(it.id, it.domain) } } }
 
     SwitchRow("On", if (app.setupReady) null else "Configuration isn't available yet.", enabled, enabled = app.setupReady) { enabled = it }
-    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = putAwayActions())
     if (!setup.builtIn) {
         GroupLabelTight("Access")
         Column {
@@ -257,10 +259,10 @@ private fun SetupView(app: ManagedApp, busy: Boolean, save: (Boolean, String, St
         }
         setup.tunnels.firstOrNull { it.id == tunnelId }?.let { tunnel ->
             if (tunnel.zones.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(subdomains[tunnel.id] ?: "", { subdomains[tunnel.id] = it }, label = { Text("Subdomain") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(subdomains[tunnel.id] ?: "", { subdomains[tunnel.id] = it }, label = { Text("Subdomain") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = putAwayActions())
                 Text(".", style = MaterialTheme.typography.titleMedium)
                 Choices("Domain", zones[tunnel.id] ?: tunnel.zones.first(), tunnel.zones, Modifier.weight(1.3f)) { zones[tunnel.id] = it }
-            } else OutlinedTextField(domains[tunnel.id] ?: "", { domains[tunnel.id] = it }, label = { Text("App name or full hostname") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            } else OutlinedTextField(domains[tunnel.id] ?: "", { domains[tunnel.id] = it }, label = { Text("App name or full hostname") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = putAwayActions())
         }
         SwitchRow("Internet", "Let this app make outbound connections", internet) { internet = it }
     }
@@ -316,7 +318,7 @@ private fun FieldsView(fields: List<AppField>, showKeys: Boolean, busy: Boolean,
                         placeholder = (if (secret) null else field.placeholder)?.let { { Text(it) } },
                         singleLine = true,
                         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(keyboardType = when (field.kind) { "number", "bytes" -> KeyboardType.Number; "email" -> KeyboardType.Email; "secret" -> KeyboardType.Password; else -> KeyboardType.Text }),
+                        keyboardOptions = KeyboardOptions(keyboardType = when (field.kind) { "number", "bytes" -> KeyboardType.Number; "email" -> KeyboardType.Email; "secret" -> KeyboardType.Password; else -> KeyboardType.Text }, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FieldNote(listOfNotNull(if (secret && field.configured) "Set. Leave blank to keep it." else null, field.description).joinToString(" ").ifBlank { null }, key)

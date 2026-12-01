@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -596,7 +597,7 @@ fun NewPlaylistDialog(player: MusicPlayer, onDone: (String?) -> Unit) {
             scope.launchCatching({ player.music.createPlaylist(name.trim()) }, { onDone(it.id) }) { busy = false; player.say(it) }
         }, compact = true, busy = busy, enabled = name.isNotBlank())
     }) {
-        OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Name it") }, shape = RoundedCornerShape(16.dp))
+        OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Name it") }, shape = RoundedCornerShape(16.dp), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
     }
 }
 

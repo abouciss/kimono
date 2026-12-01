@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
 import app.kimono.ui.InkDialog
 import app.kimono.ui.InkConfirm
 import app.kimono.ui.InkTitle
@@ -15,6 +16,7 @@ import app.kimono.ui.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -127,7 +129,7 @@ fun SpaceScreen(model: DriveModel, spaceId: String, me: String?, back: () -> Uni
         when {
             here == null && problem == null -> Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) { InkLoader() }
             here == null -> Box(Modifier.padding(padding).padding(24.dp)) { Problem(problem) }
-            else -> LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+            else -> LazyColumn(Modifier.aboveKeyboard(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         InkCrest(here.crest, here.color, 88.dp, seed = here.id)
@@ -141,7 +143,7 @@ fun SpaceScreen(model: DriveModel, spaceId: String, me: String?, back: () -> Uni
                     item {
                         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.weight(1f))
+                                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.weight(1f), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
                                 if (name.trim() != here.name && name.isNotBlank()) Seal("Save", compact = true, busy = saving, onClick = {
                                     saving = true
                                     change("Renamed.") { model.drive.editSpace(spaceId, name = name.trim()).also { saving = false } }
@@ -285,7 +287,7 @@ private fun PeopleSheet(model: DriveModel, already: Set<String>, me: String?, on
     var role by remember { mutableStateOf("viewer") }
     val added = remember { mutableStateListOf<Person>() }
     InkSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).heightIn(min = 320.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).heightIn(min = 320.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             InkTitle("Add people", icon = "people")
             RolePicker(role, includeOwner = false) { role = it }
             PeopleSearch(model.drive.people, skip = before + added.map { it.username } + listOfNotNull(me), placeholder = "Name or username",
@@ -326,7 +328,7 @@ fun NewSpaceSheet(model: DriveModel, me: String?, onDismiss: () -> Unit, onMade:
     InkSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
             item { InkTitle("New space", icon = "plus") }
-            item { OutlinedTextField(name, { name = it; problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(name, { name = it; problem = null }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions()) }
             item { Text("Crest", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
             item { CrestPicker(model, crest, colour) { pickedCrest, pickedColour -> crest = pickedCrest; colour = pickedColour } }
             item { Text("People", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }

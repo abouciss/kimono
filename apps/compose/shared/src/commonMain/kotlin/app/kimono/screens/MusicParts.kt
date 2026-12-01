@@ -456,7 +456,7 @@ fun AddToPlaylist(player: MusicPlayer, tracks: List<Track>, onDone: () -> Unit) 
         InkTitle("Add to playlist", modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (naming) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it.take(100) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Name it") }, shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(name, { name = it.take(100) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Name it") }, shape = RoundedCornerShape(16.dp), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions())
                 app.kimono.ui.Seal("Make", compact = true, enabled = name.isNotBlank(), onClick = {
                     scope.launch {
                         app.kimono.data.attempt { player.music.createPlaylist(name.trim(), tracks.map { it.key }) }

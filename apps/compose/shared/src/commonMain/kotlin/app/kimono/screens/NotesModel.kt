@@ -38,10 +38,12 @@ internal const val DIDNT_WORK = "That didn't work."
 /** Where the list is: every note, a notebook, or a section. */
 sealed interface NotePlace {
     data object All : NotePlace
+    /** What others shared with you: their notebooks, and notes shared on their own. */
+    data object Shared : NotePlace
     data class InNotebook(val id: String) : NotePlace
     data class InSection(val id: String) : NotePlace
 
-    val key: String get() = when (this) { All -> "all"; is InNotebook -> "nb:$id"; is InSection -> "sec:$id" }
+    val key: String get() = when (this) { All -> "all"; Shared -> "shared"; is InNotebook -> "nb:$id"; is InSection -> "sec:$id" }
 
     companion object {
         fun of(key: String?): NotePlace = when {
@@ -101,7 +103,7 @@ class NotesModel(val notes: Notes, val drive: Drive, val platform: Platform) {
             /* A place that's gone (left, deleted, shared away) falls back to every note. */
             val shown = place
             val gone = when (shown) {
-                NotePlace.All -> false
+                NotePlace.All, NotePlace.Shared -> false
                 is NotePlace.InNotebook -> library?.notebooks?.none { it.id == shown.id } == true
                 is NotePlace.InSection -> library?.sections?.none { it.id == shown.id } == true
             }
@@ -147,6 +149,10 @@ class NotesModel(val notes: Notes, val drive: Drive, val platform: Platform) {
         val all = library?.notes.orEmpty()
         return when (place) {
             NotePlace.All -> all
+            NotePlace.Shared -> {
+                val theirs = library?.notebooks.orEmpty().filter { it.sharedWithYou }.map { it.id }.toSet()
+                all.filter { it.notebookId == null || it.notebookId in theirs }
+            }
             is NotePlace.InNotebook -> all.filter { it.notebookId == place.id }
             is NotePlace.InSection -> within(place.id).let { inside -> all.filter { it.parentId in inside } }
         }
@@ -154,13 +160,15 @@ class NotesModel(val notes: Notes, val drive: Drive, val platform: Platform) {
 
     /** Where a new note goes from [place], or null for the person's own notebook. */
     fun parentFor(place: NotePlace): String? = when (place) {
-        NotePlace.All -> null
+        NotePlace.All, NotePlace.Shared -> null
         is NotePlace.InNotebook -> place.id
         is NotePlace.InSection -> place.id
     }
 
     fun canWrite(place: NotePlace): Boolean = when (place) {
         NotePlace.All -> true
+        /* Nothing new starts here: a new note is yours, in your own notebook. */
+        NotePlace.Shared -> false
         is NotePlace.InNotebook -> notebook(place.id)?.canWrite != false
         is NotePlace.InSection -> notebook(section(place.id)?.notebookId)?.canWrite != false
     }

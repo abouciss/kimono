@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,7 +67,9 @@ fun InkSheet(
     ) {
         Column(
             (if (wash) Modifier.inkBleed(seed, tint, containerColor) else Modifier).fillMaxWidth().bottomChrome()
-                .then(if (!easyClose) Modifier else Modifier
+                /* What's typed in a sheet rides on the keyboard; a tap on its bare paper puts the keyboard away. */
+                .imePadding()
+                .then(if (!easyClose) Modifier.keyboardAwayOnTap() else Modifier
                     /* Watched, not taken: the rows still press and the sheet still drags as it would. */
                     .pointerInput(Unit) {
                         awaitEachGesture {

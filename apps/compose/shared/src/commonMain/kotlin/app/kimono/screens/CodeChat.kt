@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.keyboardAwayOnDrag
 import app.kimono.ui.InkDialog
 import app.kimono.ui.InkConfirm
 import app.kimono.ui.InkTitle
@@ -633,7 +634,7 @@ private fun ChatBody(code: Code, drive: Drive, platform: Platform, marks: AiMark
             ) { change, dx -> if (dx < 0 || reveal.value > 0f) { change.consume(); scope.launch { reveal.snapTo((reveal.value - dx / reach).coerceIn(0f, 1f)) } } }
         }) {
             val side = app.kimono.ui.gutter(maxWidth, app.kimono.ui.Readable.Text, least = 16.dp)
-            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = side, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = side, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().keyboardAwayOnDrag()) {
                 if (items.isEmpty() && !w.running) item(key = "empty") { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { InkLoader() } }
                 items(items, key = { it.key }) { item ->
                     /* What arrives once the chat is open fades and settles into place; a finished reply takes its draft's place without a fade. */
@@ -2089,7 +2090,7 @@ private fun AppTab(code: Code, platform: Platform, w: CodeWorkspace, goChat: () 
         else -> null
     }
     val dot = when { acting != null || state == "starting" -> Kata.suoDeep; state == "running" -> Kata.moss; state == "crashed" || state == "down" -> MaterialTheme.colorScheme.error; else -> quietGrey }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (!preview.stopped) PreviewCard(code, platform, w, preview.url, ready = true)
         /* Whether it's running, and turning it off and on. */
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -2127,6 +2128,7 @@ private fun AppTab(code: Code, platform: Platform, w: CodeWorkspace, goChat: () 
                     suffix = { Text(preview.suffix, fontFamily = mono, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = mono),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = app.kimono.ui.putAwayActions(),
                     modifier = Modifier.weight(1f),
                 )
                 Seal("Rename", compact = true, busy = renaming, enabled = clean.isNotEmpty() && clean != preview.name, onClick = {

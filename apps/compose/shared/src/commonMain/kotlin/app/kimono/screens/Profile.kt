@@ -2,6 +2,7 @@
 
 package app.kimono.screens
 
+import app.kimono.ui.aboveKeyboard
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -212,7 +213,7 @@ fun ProfileScreen(friends: Friends, username: String, still: Boolean = false, op
             Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = {
                 if (p?.you != true || back != null) KimonoTopBar("", onBack = back)
             }) { padding ->
-                KimonoRefresh(refreshing, onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } }, modifier = Modifier.padding(padding).fillMaxSize()) {
+                KimonoRefresh(refreshing, onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } }, modifier = Modifier.aboveKeyboard(padding).fillMaxSize()) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         if (p == null) {
                             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { if (problem == null) InkLoader() else Problem(problem) }
@@ -454,7 +455,7 @@ private fun BioInPlace(bio: String, save: suspend (String) -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val done = { val text = d.trim(); draft = null; if (text != bio) scope.launch { save(text) } }
     OutlinedTextField(
-        d, { if (it.length <= 280) draft = it.replace("\n", " ") }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(focus),
+        d, { if ('\n' in it) done() else if (it.length <= 280) draft = it }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(focus),
         placeholder = { Text("A few words about you") }, textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center), shape = RoundedCornerShape(14.dp),
         keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { done() }),
         trailingIcon = { Box(Modifier.size(40.dp).clip(CircleShape).clickable { done() }, contentAlignment = Alignment.Center) { Icon(kimonoIcon("check"), "Save", tint = MaterialTheme.colorScheme.primary) } },
@@ -706,8 +707,8 @@ private fun EditProfileSheet(friends: Friends, profile: KimonoProfile, own: OwnP
         }
         Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (own != null) OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("Name") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.weight(1.4f))
-                OutlinedTextField(pronouns, { if (it.length <= 30) pronouns = it }, label = { Text("Pronouns") }, placeholder = { Text("they/them") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.weight(1f))
+                if (own != null) OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("Name") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.weight(1.4f), keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, imeAction = androidx.compose.ui.text.input.ImeAction.Next))
+                OutlinedTextField(pronouns, { if (it.length <= 30) pronouns = it }, label = { Text("Pronouns") }, placeholder = { Text("they/them") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Next))
             }
             OutlinedTextField(bio, { if (it.length <= 280) bio = it }, label = { Text("About you") }, minLines = 3, maxLines = 6, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
             Text("Colour", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -801,6 +802,7 @@ private fun LinksEditor(start: List<ProfileLink>, onDismiss: () -> Unit, onSave:
     var dragging by remember { mutableStateOf<Int?>(null) }
     var dragY by remember { mutableStateOf(0f) }
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 68.dp.toPx() }
+    val putAway = app.kimono.ui.rememberPutAway()
     InkSheet(onDismissRequest = onDismiss, seed = "links") {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) { InkTitle("Your links", "link") }
@@ -821,7 +823,7 @@ private fun LinksEditor(start: List<ProfileLink>, onDismiss: () -> Unit, onSave:
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (ready != null) add() else putAway() }),
                     modifier = Modifier.weight(1f).padding(vertical = 16.dp).semantics { contentDescription = "Add a link" },
                     decorationBox = { inner -> Box { if (typed.isEmpty()) Text("Paste a link: instagram.com/you", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
                 )
@@ -883,8 +885,8 @@ private fun LinksEditor(start: List<ProfileLink>, onDismiss: () -> Unit, onSave:
                         }
                     }
                     if (openAt == i) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(l.title, { t -> if (t.length <= 40) links = links.mapIndexed { j, x -> if (j == i) x.copy(title = t) else x } }, label = { Text("Title") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(l.url.removePrefix("mailto:"), { u -> links = links.mapIndexed { j, x -> if (j == i) x.copy(url = u) else x } }, label = { Text("Address") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(l.title, { t -> if (t.length <= 40) links = links.mapIndexed { j, x -> if (j == i) x.copy(title = t) else x } }, label = { Text("Title") }, singleLine = true, colors = kataFieldColors(), modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next))
+                        OutlinedTextField(l.url.removePrefix("mailto:"), { u -> links = links.mapIndexed { j, x -> if (j == i) x.copy(url = u) else x } }, label = { Text("Address") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(), colors = kataFieldColors(), modifier = Modifier.fillMaxWidth())
                         ShowPick(showOf(l)) { show -> links = links.mapIndexed { j, x -> if (j == i) x.copy(show = show) else x } }
                         IconPick(whole, l.icon) { icon -> links = links.mapIndexed { j, x -> if (j == i) x.copy(icon = icon) else x } }
                     }
@@ -933,6 +935,7 @@ private fun IconPick(url: String?, icon: String?, pick: (String?) -> Unit) {
         ) {
             androidx.compose.foundation.text.BasicTextField(
                 emoji, { typed -> val last = lastGrapheme(typed); pick(if (last.isEmpty()) null else "emoji:$last") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done), keyboardActions = app.kimono.ui.putAwayActions(),
                 textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),
                 modifier = Modifier.size(42.dp).padding(top = 6.dp).semantics { contentDescription = "An emoji instead" },
                 decorationBox = { inner -> Box(contentAlignment = Alignment.Center) { if (emoji.isEmpty()) Text("🙂", style = MaterialTheme.typography.titleLarge, modifier = Modifier.alpha(.45f)); inner() } },

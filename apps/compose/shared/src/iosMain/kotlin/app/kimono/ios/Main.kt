@@ -241,5 +241,6 @@ fun ByteArray.toNSData(): NSData = usePinned { NSData.create(bytes = it.addressO
 fun MainViewController(host: IosHost): UIViewController {
     val platform = IosPlatform(host)
     val session = Session(platform, HttpClient(Darwin) { followRedirects = true })
-    return ComposeUIViewController { KimonoApp(session, platform, null) {} }
+    /* Each screen keeps what's being typed above the keyboard itself; the whole window never slides up under its top bar. */
+    return ComposeUIViewController(configure = { onFocusBehavior = androidx.compose.ui.uikit.OnFocusBehavior.DoNothing }) { KimonoApp(session, platform, null) {} }
 }
