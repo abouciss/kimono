@@ -88,7 +88,10 @@ val AiChatRoutes = setOf("code", "ai/new", "ai/new/{in}", "code/{id}")
 object AiDrawerAsk { val open = kotlinx.coroutines.flow.MutableStateFlow(false) }
 
 /** One place in the bar: a room to go to, or something to do. */
-class Room(val route: String, val label: String, val icon: String, val action: Boolean = false)
+class Room(val route: String, val label: String, val icon: String, val action: Boolean = false) {
+    /** Whether this room is the one you're in: Chats for any chat, Settings for either of its halves. */
+    fun lit(here: String?) = here == route || (route == "ai/chats" && here in AiChatRoutes) || (route == "ai/memory" && here == "ai/connections")
+}
 
 class RoomApp(val id: String, val name: String, val accent: String?, val glyph: String?, val before: List<Room>, val after: List<Room> = emptyList()) {
     val rooms get() = before + after
@@ -97,8 +100,8 @@ class RoomApp(val id: String, val name: String, val accent: String?, val glyph: 
 /* Kimono's own pages: Home (what's happening), the flower (every app), You. */
 private val kimono = RoomApp("kimono", "Kimono", null, null, listOf(Room("home", "Home", "home")))
 private val drive = RoomApp("kimono-drive", "Drive", "#5f5596", "file", listOf(Room("drive", "Spaces", "folder")), listOf(Room("trash", "Trash", "trash")))
-/* Kimono AI's bar: Chats (it slides the drawer out) left of the bloom; For you and Connections, what it knows of you, together on the right. */
-private val code = RoomApp(app.kimono.data.Code.APP_ID, "Kimono AI", "#2c7783", "code", listOf(Room("ai/chats", "Chats", "chat", action = true)), listOf(Room("ai/memory", "For you", "spark"), Room("ai/connections", "Connections", "link")))
+/* Kimono AI's bar: Chats (it slides the drawer out) left of the bloom; Settings (For you and Connections, a switch between them) right. */
+private val code = RoomApp(app.kimono.data.Code.APP_ID, "Kimono AI", "#2c7783", "code", listOf(Room("ai/chats", "Chats", "chat", action = true)), listOf(Room("ai/memory", "Settings", "cog")))
 private val vpn = RoomApp("kimono-vpn", "VPN", "#2f6b7a", "mesh", listOf(Room("vpn", "Devices", "phone"), Room("vpn/people", "People", "person")), listOf(Room("vpn/connect", "Connect", "link")))
 
 /* Notes: Home (all notes) left of the bloom, what's shared with you right; search is in its header. */
@@ -143,7 +146,7 @@ fun RoomBar(app: RoomApp, route: String?, launcherApp: LauncherApp?, me: Account
     AppAccentTheme(accent) {
         val scheme = MaterialTheme.colorScheme
         val name = if (app.id == "kimono-code") app.name else launcherApp?.name ?: app.name
-        fun roomSlot(room: Room) = Slot(room.label, route == room.route || (room.route == "ai/chats" && route in AiChatRoutes), true, { if (room.action) startTask() else go(room.route) }) { lit ->
+        fun roomSlot(room: Room) = Slot(room.label, room.lit(route), true, { if (room.action) startTask() else go(room.route) }) { lit ->
             Icon(kimonoIcon(room.icon), null, Modifier.size(24.dp), tint = if (lit) scheme.primary else scheme.onSurfaceVariant)
         }
         /* The bloom sits between the app's rooms as one more slot of the same width; You is Kimono's alone. */
@@ -378,7 +381,7 @@ fun RoomRail(
                     ) {
                         app.rooms.forEach { room ->
                             NavigationRailItem(
-                                selected = route == room.route, onClick = { if (room.action) startTask() else go(room.route) },
+                                selected = room.lit(route), onClick = { if (room.action) startTask() else go(room.route) },
                                 icon = { Icon(kimonoIcon(room.icon), null) }, label = { Text(room.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, colors = colors,
                             )
                         }

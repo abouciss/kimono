@@ -390,7 +390,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             }
             composable("ai/connections") {
                 AppAccentTheme(model.drive.knownApps()?.firstOrNull { it.id == app.kimono.data.Code.APP_ID }?.accent) {
-                    app.kimono.screens.ConnectionsScreen(code, platform, back = { nav.popBackStack() }) { nav.navigate(it) }
+                    app.kimono.screens.AiSettingsScreen(code, platform, start = "connections", back = { nav.popBackStack() }) { nav.navigate(it) }
                 }
             }
             composable("ai/connections/{app}") { backStack ->
@@ -406,7 +406,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             }
             composable("ai/memory") {
                 AppAccentTheme(model.drive.knownApps()?.firstOrNull { it.id == app.kimono.data.Code.APP_ID }?.accent) {
-                    app.kimono.screens.MemoryScreen(code) { nav.popBackStack() }
+                    app.kimono.screens.AiSettingsScreen(code, platform, start = "memory", back = { nav.popBackStack() }) { nav.navigate(it) }
                 }
             }
             /* An artifact someone shared, by its link. */
