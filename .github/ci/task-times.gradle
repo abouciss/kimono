@@ -1,0 +1,22 @@
+/*
+ * How long each Gradle task takes, one line per task over a second, written to
+ * $RUNNER_TEMP/gradle-tasks.log. The iPhone build runs Gradle inside Xcode's
+ * build phase, which prints Gradle's output only once it's done.
+ */
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
+
+abstract class TaskTimes implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+  void onFinish(FinishEvent event) {
+    if (!(event instanceof TaskFinishEvent)) return
+    def seconds = (event.result.endTime - event.result.startTime).intdiv(1000)
+    def folder = System.getenv("RUNNER_TEMP") ?: System.getProperty("java.io.tmpdir")
+    if (seconds >= 1) new File(folder, "gradle-tasks.log") << "${new Date().format("HH:mm:ss", TimeZone.getTimeZone("UTC"))} ${seconds}s ${event.descriptor.taskPath}\n"
+  }
+}
+
+gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(gradle.sharedServices.registerIfAbsent("taskTimes", TaskTimes) {})

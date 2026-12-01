@@ -39,3 +39,10 @@ Building runs Gradle to make the shared framework (JDK 21). Simulator builds
 are Apple silicon only. Installing on an iPhone, and TestFlight, need the
 Apple developer team set as `DEVELOPMENT_TEAM` in `project.yml`, with the
 App Group `group.app.kimono` and Keychain sharing enabled for both app ids.
+
+To send a released version to TestFlight from your Mac instead of waiting for
+CI (minutes instead of up to two hours): `scripts/testflight.sh [v0.40.0]`. It
+builds the tag, uploads it, and attaches `kimono-ios.json` to the release; the
+workflow's iPhone job sees that and skips. Needs `~/.config/kimono/ios-release.env`
+(`ASC_KEY_ID`, `ASC_ISSUER_ID`, `APPLE_TEAM_ID`), the App Store Connect key beside
+it, and CI's signing certificate (`ios-signing.p12` and its password).
