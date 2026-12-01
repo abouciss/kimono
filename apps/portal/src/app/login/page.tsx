@@ -26,8 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <section className="login-panel">
         <span className="kimono-brand login-brand"><KimonoMark /></span>
         <div className="login-copy">
-          <p className="eyebrow">Welcome back</p>
-          <h1>Come<br /><em>home.</em></h1>
+          <h1>Welcome<br /><em>back.</em></h1>
           <p>One private place for your household’s people, tools, and shared memories.</p>
         </div>
         <form action={async () => {
