@@ -1,5 +1,4 @@
 import { InkPortraitFrame } from "@kimono/ui";
-import { JointSwitch } from "@/components/joint-switch";
 import { auth } from "@/auth";
 import { AppShell } from "@/components/app-shell";
 import { Crossing } from "@/components/crossing";
@@ -9,7 +8,8 @@ import { LineIcon } from "@/components/line-icon";
 import { Portrait } from "@/components/portrait";
 import { picturePathFor } from "@/lib/pictures";
 import { getPlatformSettings } from "@/lib/settings";
-import { readReleases, setRequired } from "@/lib/app-releases";
+import { readReleases, setMinimum } from "@/lib/app-releases";
+import { MinimumChoice } from "./minimum-choice";
 import type { AppPlatform } from "@/lib/app-updates";
 import { redirect } from "next/navigation";
 import { decideTestflight, forgetTestflightKey, isPhoneApp, resendTestflight, setAppleEmail, saveTestflightKey, syncTestflight, syncTestflightIfDue, testflightSettings } from "@/lib/testflight";
@@ -40,12 +40,13 @@ export default async function PhoneAppPage({ searchParams }: { searchParams: Pro
   if (session.user.role !== "owner" && session.user.role !== "admin") redirect("/");
   /* Keeps TestFlight in step at most hourly; the page shows the last result without waiting. */
   void syncTestflightIfDue().catch(() => {});
-  const [settings, { releases }, query, testflight] = await Promise.all([getPlatformSettings(), readReleases({ fresh: true }), searchParams, testflightSettings().catch(() => null)]);
+  const [settings, { releases, minimum, seen }, query, testflight] = await Promise.all([getPlatformSettings(), readReleases({ fresh: true }), searchParams, testflightSettings().catch(() => null)]);
 
-  async function toggleRequired(form: FormData) {
+  async function saveMinimum(form: FormData) {
     "use server";
     await admin();
-    await then(() => setRequired(form.get("platform") as AppPlatform, Number(form.get("build")), form.get("required") === "on"));
+    const picked = String(form.get("minimum") || "none");
+    await then(() => setMinimum(form.get("platform") as AppPlatform, picked === "none" ? null : Number(picked)));
   }
   async function saveTestflight(form: FormData) {
     "use server";
@@ -123,7 +124,8 @@ export default async function PhoneAppPage({ searchParams }: { searchParams: Pro
 
   /*
    * Phone app (design/mockups/m3-everywhere.html): two release cards with the
-   * version as the big number and "Required" as a switch. Testers are a list
+   * version as the big number and the minimum version phones may stay on
+   * as a dropdown. Testers are a list
    * of portraits with plain status; sync is a small action at the top, and
    * forgetting the key is held.
    */
@@ -131,7 +133,7 @@ export default async function PhoneAppPage({ searchParams }: { searchParams: Pro
     <div className="page phone-app-page">
       <div className="topbar">
         <Crossing kind="kakejiku" className="back" href="/admin" aria-label="Back to Admin"><LineIcon name="back" /></Crossing>
-        <span><h1>Phone app</h1><p className="sub">Phones offer each release when opened. A required one must be installed first.</p></span>
+        <span><h1>Phone app</h1><p className="sub">Phones offer each release when opened. Phones older than the minimum must update first.</p></span>
       </div>
       {query.error ? <p role="alert" className="app-notice is-error">{query.error}</p> : null}
       {query.done && !query.error ? <p role="status" className="app-notice">{query.done}</p> : null}
@@ -141,15 +143,22 @@ export default async function PhoneAppPage({ searchParams }: { searchParams: Pro
           const release = releases.find((r) => r.platform === platform);
           const tone = index === 0 ? { background: "var(--tertiary-container)", color: "var(--on-tertiary-container)" } : { background: "var(--secondary-container)" };
           if (!release) return <div className="card release-card" key={platform} style={{ background: "var(--sc)" }}><span className="eyebrow">{label}</span><span className="release-version is-none">Not built</span><small>No {label} app was built for this release.</small></div>;
+          /* Every build offered so far, up to this one; the minimum is one of them. */
+          const builds = seen.filter((s) => s.platform === platform && s.build <= release.build);
+          const set = minimum[platform];
+          const floor = set == null ? null : builds.find((s) => s.build === set) ?? { build: set, version: `build ${set}` };
+          if (floor && !builds.some((s) => s.build === floor.build)) builds.push({ platform, build: floor.build, version: floor.version });
           return <div className="card release-card" key={platform} style={tone}>
             <span className="eyebrow" style={{ color: tone.color }}>{label}</span>
             <span className="release-version">{release.version}</span>
             <small>{platform === "android" ? `Build ${release.build}${release.size ? ` · ${(release.size / 1_000_000).toFixed(0)} MB` : ""}` : `Build ${release.build} · TestFlight`}</small>
-            <form action={toggleRequired} className="release-required">
+            <form action={saveMinimum} className="release-required">
               <input type="hidden" name="platform" value={platform} />
-              <input type="hidden" name="build" value={release.build} />
-              <span><b>Required</b><small>{release.required ? "Phones must install it before going on" : "Phones offer it; people can wait"}</small></span>
-              <JointSwitch name="required" defaultChecked={release.required} label={`Require ${label} ${release.version}`} submit />
+              <span><b>Minimum version</b><small>{floor ? `Phones older than ${floor.version} must update before going on` : "Phones offer each update; people can wait"}</small></span>
+              <MinimumChoice label={`Minimum ${label} version`} defaultValue={floor ? String(floor.build) : "none"} options={[
+                { value: "none", label: "None" },
+                ...builds.map((s) => ({ value: String(s.build), label: s.version, detail: s.build === release.build ? `Build ${s.build} · latest` : `Build ${s.build}` })),
+              ]} />
             </form>
           </div>;
         })}

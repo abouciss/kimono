@@ -25,25 +25,58 @@ export const maxPackageBytes = 400 * 1024 * 1024;
 /** Where iPhones update: TestFlight. */
 export const iosLink = "itms-beta://";
 
-/** What's kept: which release builds an admin has made required, by `platform:build`. */
-type Index = { required: Record<string, boolean> };
+/**
+ * What's kept: each platform's minimum build (a phone older than it must
+ * update), and every build the Portal has offered, by `platform:build`, with
+ * its version, so the minimum can be picked by name after newer ones ship.
+ * `required` is the older per-build switch, read once as the minimum.
+ */
+type Index = { minimum: Partial<Record<AppPlatform, number | null>>; seen: Record<string, string>; required: Record<string, boolean> };
 
 async function readIndex(): Promise<Index> {
   try {
     const parsed = JSON.parse(await readFile(indexPath, "utf8")) as Partial<Index>;
-    return { required: parsed.required && typeof parsed.required === "object" ? parsed.required : {} };
+    const object = <T,>(value: T | undefined) => (value && typeof value === "object" ? value : {}) as T;
+    return { minimum: object(parsed.minimum), seen: object(parsed.seen), required: object(parsed.required) };
   } catch {
-    return { required: {} };
+    return { minimum: {}, seen: {}, required: {} };
   }
+}
+
+/** A platform's minimum build: the one set, or else the newest build once switched to required. */
+function minimumOf(index: Index, platform: AppPlatform): number | null {
+  if (platform in index.minimum) return index.minimum[platform] ?? null;
+  const required = Object.entries(index.required).filter(([k, on]) => on && k.startsWith(`${platform}:`)).map(([k]) => Number(k.split(":")[1]));
+  return required.length ? Math.max(...required) : null;
 }
 
 const key = (platform: AppPlatform, build: number) => `${platform}:${build}`;
 
-/** The builds that came with this Kimono's release, as phones are offered them. */
-export async function readReleases({ fresh = false } = {}): Promise<{ releases: AppRelease[]; iosLink: string }> {
+/**
+ * The builds that came with this Kimono's release, as phones are offered them;
+ * each platform's minimum build; and every build offered so far, newest first.
+ */
+export async function readReleases({ fresh = false } = {}): Promise<{
+  releases: AppRelease[];
+  iosLink: string;
+  minimum: Record<AppPlatform, number | null>;
+  seen: { platform: AppPlatform; build: number; version: string }[];
+}> {
   const [index, ...found] = await Promise.all([readIndex(), releasedBuild("android", fresh), releasedBuild("ios", fresh)]);
-  const releases = found.filter((r): r is Released => r !== null).map((r) => ({ ...r, required: index.required[key(r.platform, r.build)] ?? false }));
-  return { releases, iosLink };
+  const releases = found.filter((r): r is Released => r !== null).map((r) => ({ ...r, required: false }));
+  if (releases.some((r) => index.seen[key(r.platform, r.build)] !== r.version)) {
+    await serialize(indexPath, async () => {
+      const latest = await readIndex();
+      for (const r of releases) latest.seen[key(r.platform, r.build)] = r.version;
+      await write(latest);
+    }).catch((error) => console.warn("Could not note this release's phone builds:", error instanceof Error ? error.message : error));
+    for (const r of releases) index.seen[key(r.platform, r.build)] = r.version;
+  }
+  const seen = Object.entries(index.seen).map(([k, version]) => {
+    const [platform, build] = k.split(":");
+    return { platform: platform as AppPlatform, build: Number(build), version };
+  }).filter((s) => (s.platform === "android" || s.platform === "ios") && Number.isInteger(s.build)).sort((a, b) => b.build - a.build);
+  return { releases, iosLink, minimum: { android: minimumOf(index, "android"), ios: minimumOf(index, "ios") }, seen };
 }
 
 /*
@@ -105,12 +138,14 @@ async function write(index: Index) {
   await rename(temporary, indexPath);
 }
 
-/** Whether phones on an older build must install this one before carrying on. */
-export async function setRequired(platform: AppPlatform, build: number, required: boolean) {
-  if (!(await readReleases()).releases.some((r) => r.platform === platform && r.build === build)) throw new Error("That version isn't out.");
+/** The oldest build phones may stay on (null: none); older ones must update before carrying on. */
+export async function setMinimum(platform: AppPlatform, build: number | null) {
+  const { releases, seen } = await readReleases();
+  const current = releases.find((r) => r.platform === platform);
+  if (build !== null && (!current || build > current.build || !seen.some((s) => s.platform === platform && s.build === build))) throw new Error("That version isn't out.");
   await serialize(indexPath, async () => {
     const index = await readIndex();
-    index.required[key(platform, build)] = required;
+    index.minimum[platform] = build;
     await write(index);
   });
 }

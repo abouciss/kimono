@@ -4,7 +4,9 @@
  * The admin publishes versions; each says whether it's required. A phone is
  * told about the newest, and must update when any version newer than its own
  * is required: a required release can't be skipped by publishing an optional
- * one after it. No file system here, so the rules can be tested on their own.
+ * one after it. The admin can also set a minimum build per platform: a phone
+ * older than it must update, whatever came out since. No file system here, so
+ * the rules can be tested on their own.
  */
 
 export type AppPlatform = "android" | "ios";
@@ -36,13 +38,13 @@ export type AppUpdate = {
   sha256: string | null;
 };
 
-export function updateFor(releases: AppRelease[], platform: AppPlatform, build: number): AppUpdate {
+export function updateFor(releases: AppRelease[], platform: AppPlatform, build: number, minimum?: number | null): AppUpdate {
   const newer = releases.filter((r) => r.platform === platform && r.build > build).sort((a, b) => b.build - a.build);
   const latest = newer[0];
   if (!latest) return { available: false, required: false, version: null, build: null, notes: "", size: null, sha256: null };
   return {
     available: true,
-    required: newer.some((r) => r.required),
+    required: newer.some((r) => r.required) || (minimum != null && build < minimum),
     version: latest.version,
     build: latest.build,
     notes: latest.notes,

@@ -26,8 +26,8 @@ export async function GET(request: Request) {
   }
   /* iPhones ask here: a good moment to bring TestFlight in step, without making them wait for it. */
   if (platform === "ios") void syncTestflightIfDue().catch(() => {});
-  const { releases, iosLink } = await readReleases();
-  const update = updateFor(releases, platform, build);
+  const { releases, iosLink, minimum } = await readReleases();
+  const update = updateFor(releases, platform, build, minimum[platform]);
   /* The Portal's public address: behind the proxy, the request's own is the container's. */
   const origin = portalOrigin();
   return Response.json({

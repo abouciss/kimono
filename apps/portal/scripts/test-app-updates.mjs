@@ -22,6 +22,12 @@ test('the newest is offered; optional unless something newer than the phone is r
   assert.deepEqual([updateFor(releases, 'android', 3).build, updateFor(releases, 'android', 3).required], [4, false]);
 });
 
+test('a phone older than the minimum must update, even past optional releases', () => {
+  assert.equal(updateFor([release(9)], 'android', 5, 7).required, true);
+  assert.equal(updateFor([release(9)], 'android', 7, 7).required, false);
+  assert.equal(updateFor([release(9)], 'android', 5, null).required, false);
+});
+
 test('platforms are separate', () => {
   assert.equal(updateFor([release(9, true, 'ios')], 'android', 1).available, false);
   assert.equal(updateFor([release(9, true, 'ios')], 'ios', 1).required, true);
