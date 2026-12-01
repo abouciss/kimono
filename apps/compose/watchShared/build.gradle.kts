@@ -27,11 +27,13 @@ kotlin {
      * macOS only) for builds without Xcode, such as a local xtool build on Linux.
      */
     val xcframework = XCFramework("WatchShared")
+    /* -PkimonoDeviceXcframework packs the iPhone's half alone: half the linking, for a build that has no simulator. */
+    val deviceOnly = providers.gradleProperty("kimonoDeviceXcframework").isPresent
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "WatchShared"
             isStatic = true
-            xcframework.add(this)
+            if (!deviceOnly || target.name == "iosArm64") xcframework.add(this)
         }
     }
 

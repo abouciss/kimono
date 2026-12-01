@@ -24,12 +24,14 @@ kotlin {
      * Compose resources travel inside it (Shared.framework/composeResources).
      */
     val xcframework = XCFramework("Shared")
+    /* -PkimonoDeviceXcframework packs the iPhone's half alone: half the linking, for a build that has no simulator. */
+    val deviceOnly = providers.gradleProperty("kimonoDeviceXcframework").isPresent
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "Shared"
             isStatic = true
             binaryOption("smallBinary", "true")
-            xcframework.add(this)
+            if (!deviceOnly || target.name == "iosArm64") xcframework.add(this)
         }
     }
 
