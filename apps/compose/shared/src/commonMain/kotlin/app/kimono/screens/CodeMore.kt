@@ -629,7 +629,8 @@ private fun MarketSkillSheet(code: Code, s: app.kimono.data.SkillChoice, onDismi
 @Composable
 fun AiSettingsScreen(code: Code, platform: Platform, start: String, back: () -> Unit, open: (String) -> Unit) {
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(start) }
-    val seen = remember { mutableStateMapOf(start to true) }
+    /* The halves opened so far; the tab is restored on coming back (from a connection, say), so it counts as opened too. */
+    val seen = remember { mutableStateMapOf(start to true, tab to true) }
     val top: @Composable () -> Unit = { SettingsHead(tab) { tab = it; seen[it] = true } }
     Box(Modifier.fillMaxSize()) {
         if (seen["memory"] == true) Box(Modifier.fillMaxSize().shownIf(tab == "memory")) { MemoryScreen(code, back, top) }
