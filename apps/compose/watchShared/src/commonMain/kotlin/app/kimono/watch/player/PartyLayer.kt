@@ -241,7 +241,7 @@ fun PartySheet(party: TogetherViewModel, tv: Boolean, first: FocusRequester, onL
             I(Ic.check, 20.dp, if (s.hostOnly) Night.blush else Night.fg3.copy(alpha = .3f))
             Text("Only I can steer", style = ui(15))
         }
-        PartyRow(firstOnce(), onClick = onLeave) {
+        PartyRow(firstOnce(), onClick = { party.leaving = true; onLeave() }) {
             I(Ic.close, 20.dp, Night.fg3)
             Text("Leave the party", style = ui(15))
         }

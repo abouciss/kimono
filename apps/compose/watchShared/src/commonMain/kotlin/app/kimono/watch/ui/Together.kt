@@ -206,10 +206,13 @@ class TogetherViewModel(private val api: WatchApi, val client: String, val party
     fun invite(usernames: List<String>) = send("invite") { put("usernames", JsonArray(usernames.map { JsonPrimitive(it) })) }
     fun hostOnly(on: Boolean) = send("host-only") { put("on", on) }
 
-    /** Leaving: the party goes on for everyone else. */
+    /** Set by "Leave the party": the player closing then takes this person out of it. */
+    var leaving = false
+
+    /** The player closed. They're still in the party, to come back to, unless they chose to leave it; it goes on for everyone else either way. */
     @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     fun leave() {
-        val body = buildJsonObject { put("client", client); put("seq", _state.value?.seq ?: 0); put("type", "leave") }
+        val body = buildJsonObject { put("client", client); put("seq", _state.value?.seq ?: 0); put("type", if (leaving) "leave" else "step-out") }
         kotlinx.coroutines.GlobalScope.launch { withTimeoutOrNull(5_000) { runCatching { api.partyCommand(partyId, body) } } }
     }
 

@@ -10,7 +10,7 @@ import { FriendFace, NowLine } from "@/components/friend-now";
 import { PeopleSearch } from "@/components/people-search";
 import { PosterCard } from "./home";
 import { Icon } from "./icons";
-import { screenId, together } from "./party";
+import { partyFace, partyWhat, partyWho, screenId, together, type Invite } from "./party";
 
 /*
  * 友 Friends on the web (lib/watch/friends.ts has the rules): what friends
@@ -81,7 +81,22 @@ function useFriends(onJoin: (partyId: string) => void) {
   return { page, problem, asking, change, ask, cancel };
 }
 
-export function FriendsPage({ onJoin }: { onJoin: (partyId: string) => void }) {
+/** The party someone is in (one at a time) and the ones they're asked to, in one list: go back in or leave; join or say no. */
+export type PartyList = { parties: Invite[]; people: Person[]; me: string; onJoin: (id: string) => void; onLeave: (id: string) => void; onDecline: (id: string) => void };
+function Parties({ parties, people, me, onJoin, onLeave, onDecline }: PartyList) {
+  if (!parties.length) return null;
+  return <section><SectionHeader title="Watch together" />{parties.map((p) => {
+    const face = partyFace(p, me);
+    return <div key={p.id} className="kw-fr-person kw-fr-party">
+      <Face person={people.find((x) => x.username.toLowerCase() === face.toLowerCase()) ?? { username: face, name: face === p.host ? p.hostName : face, picture: null }} />
+      <span><b>{partyWhat(p)}</b><small>{partyWho(p, me, people)}</small></span>
+      {p.place === "in" ? <button className="kw-btn kw-tonal" onClick={() => onLeave(p.id)}>Leave</button> : <button className="kw-btn kw-tonal" onClick={() => onDecline(p.id)}>Decline</button>}
+      <button className="kw-btn kw-primary" onClick={() => onJoin(p.id)}><Icon name="play" />{p.place === "in" ? "Back in" : "Join"}</button>
+    </div>;
+  })}</section>;
+}
+
+export function FriendsPage({ onJoin, together: list }: { onJoin: (partyId: string) => void; together: PartyList }) {
   const { page, problem, asking, change, ask, cancel } = useFriends(onJoin);
   /* A friend whose list and ratings are open, in place of the page. */
   const [taste, setTaste] = useState<Person | null>(null);
@@ -91,6 +106,7 @@ export function FriendsPage({ onJoin }: { onJoin: (partyId: string) => void }) {
     <PageHeader title="Friends"><InvisibleButton /></PageHeader>
     {!page ? (problem ? <p className="kw-empty">{problem}</p> : <div className="kw-fr-list">{Array.from({ length: 3 }, (_, i) => <div key={i} className="kw-sk" style={{ height: 120, borderRadius: 14 }} />)}</div>)
       : <>
+        <Parties {...list} />
         {page.asked.length ? <section><SectionHeader title="Asked to be friends" />{page.asked.map((p) => <div key={p.username} className="kw-fr-person">
           <Face person={p} /><b>{p.name || p.username}</b>
           <button className="kw-btn kw-tonal" onClick={() => void change("no", p.username)}>Not now</button>

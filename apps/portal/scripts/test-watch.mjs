@@ -1225,7 +1225,7 @@ test('host-only, host hand-over, and the party ending', () => {
   const gone = party.leave(p, 'akram-tab1', 1_003_000);
   assert.equal(gone.host, 'sami', 'the host left: the next person takes over');
   assert.ok(gone.seq > p.seq);
-  /* Everyone gone: ends after five minutes, not before. */
+  /* Everyone gone: ends after a while, not before. */
   let empty = party.leave(gone, 'sami-tab1', 1_004_000);
   empty = party.tick(empty, 1_004_000).party;
   assert.equal(empty.ended, false);
@@ -1235,6 +1235,50 @@ test('host-only, host hand-over, and the party ending', () => {
   const ended = party.tick(empty, 1_004_000 + T.endAfter).party;
   assert.equal(ended.ended, true);
   assert.equal(party.command(ended, { username: 'sami' }, { type: 'play' }, ended.seq, 1_500_000).ok, false);
+});
+
+test('someone is asked, in, or out of a party, and nothing else', () => {
+  let p = start();
+  assert.equal(party.placeOf(p, 'Akram'), 'in', 'whoever starts it is in it');
+  assert.equal(party.placeOf(p, 'sami'), 'invited');
+  assert.equal(party.placeOf(p, 'lea'), 'out');
+  /* Coming ends the asking. */
+  p = party.report(p, { client: 'sami-tab1', username: 'Sami' }, 'loading', 1_001_000);
+  assert.equal(party.placeOf(p, 'sami'), 'in');
+  assert.deepEqual(p.invited, ['mo']);
+  assert.deepEqual(party.viewOf(p, 1_001_000).joined, ['akram', 'sami']);
+  /* Closing the player is stepping away: not watching, still in, and never asked again. */
+  const away = party.stepOut(p, 'sami-tab1', 1_002_000);
+  assert.equal(away.members.some((m) => m.username === 'sami'), false);
+  assert.equal(party.placeOf(away, 'sami'), 'in');
+  assert.ok(away.seq > p.seq);
+  assert.equal(party.stepOut(away, 'sami-tab1', 1_002_500), away, 'twice is once');
+  /* So is dropping off. */
+  const dropped = party.tick(party.report(p, { client: 'akram-tab1', username: 'akram' }, 'ready', 1_090_000), 1_090_000).party;
+  assert.equal(dropped.members.some((m) => m.username === 'sami'), false);
+  assert.equal(party.placeOf(dropped, 'sami'), 'in');
+  /* Asking someone who's in it asks nobody. */
+  assert.equal(party.invite(away, ['sami'], 1_003_000), away);
+  /* Leaving is out: from the player, or from a page with no screen in it. */
+  assert.equal(party.placeOf(party.leave(p, 'sami-tab1', 1_003_000), 'sami'), 'out');
+  const left = party.leave(away, 'sami-page', 1_003_000, 'Sami');
+  assert.equal(party.placeOf(left, 'sami'), 'out');
+  assert.ok(left.seq > away.seq);
+  /* With another screen of theirs still watching, they're still in. */
+  const two = party.report(p, { client: 'sami-tv', username: 'sami' }, 'ready', 1_001_500);
+  assert.equal(party.placeOf(party.leave(two, 'sami-tab1', 1_003_000), 'sami'), 'in');
+  /* And can be asked back. */
+  assert.equal(party.placeOf(party.invite(left, ['sami'], 1_004_000), 'sami'), 'invited');
+  /* Going into another party takes them out of this one, every screen of theirs. */
+  const moved = party.takeOut(two, 'Sami', 1_005_000);
+  assert.equal(party.placeOf(moved, 'sami'), 'out');
+  assert.equal(moved.members.some((m) => m.username === 'sami'), false);
+  assert.equal(party.takeOut(moved, 'sami', 1_006_000), moved);
+  assert.equal(party.takeOut(p, 'akram', 1_005_000).host, 'sami', 'the host went: the next person takes over');
+  /* Over once nobody has watched for long enough. */
+  const empty = party.tick(party.stepOut(away, 'akram-tab1', 1_010_000), 1_010_000).party;
+  assert.equal(party.over(empty, 1_010_000 + T.endAfter - 1), false);
+  assert.equal(party.over(empty, 1_010_000 + T.endAfter), true);
 });
 
 test('commands are read carefully from the wire', () => {

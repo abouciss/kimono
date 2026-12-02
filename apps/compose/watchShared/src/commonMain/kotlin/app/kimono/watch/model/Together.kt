@@ -37,6 +37,8 @@ data class PartyView(
     val host: String,
     val hostOnly: Boolean = false,
     val invited: List<String> = emptyList(),
+    /** Who's in it, watching now or stepped away. */
+    val joined: List<String> = emptyList(),
     val seq: Long = 0,
     val moved: Long = 0,
     val timeline: Timeline,
@@ -61,7 +63,8 @@ data class PartySummary(
     val id: String,
     val host: String,
     val hostName: String = "",
-    /** Asked to and not in it yet: show "Sami is watching X — Join". */
+    /** Where this person stands with it, the one thing every screen goes by: "in" (came and hasn't left: Back in), or "invited" (asked: Join). */
+    val place: String = "",
     val invited: Boolean = false,
     val title: Card? = null,
     val season: Int = 0,

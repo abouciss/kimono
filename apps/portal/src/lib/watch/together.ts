@@ -22,6 +22,12 @@
  * - Each screen keeps to the timeline itself: small drift is taken out by
  *   nudging the playback rate (0.95–1.05), anything over 2 s by seeking. It
  *   reads the server's clock NTP-style (clockOffset).
+ * - Where someone stands with a party is one of three things, and every
+ *   screen shows only that (placeOf): asked (invited, hasn't come), in it
+ *   (came, and hasn't left: closing the player or dropping off is stepping
+ *   away, and they're still in it), or neither. Joining ends the asking;
+ *   only leaving on purpose, the party ending, or going into another party
+ *   takes someone out: nobody is in two at once.
  *
  * Pure logic over plain objects (and SQLite for keeping parties), tested in
  * scripts/test-watch.mjs; ./together-live.ts runs it on the server, and the
@@ -64,6 +70,8 @@ export type Party = {
   /** Only the host can play, pause, seek and change episode. */
   hostOnly: boolean;
   invited: string[];
+  /** Who's in it: everyone who came and hasn't left on purpose, watching right now or not. */
+  joined: string[];
   timeline: Timeline;
   /** Raised by every change screens see, so they can ignore older news. */
   seq: number;
@@ -92,8 +100,8 @@ export const together = {
   goneAfter: 15_000,
   /** Gone this long: off the list. */
   dropAfter: 60_000,
-  /** Nobody here for this long: the party ends. */
-  endAfter: 5 * 60_000,
+  /** Nobody watching for this long: the party ends. Long enough to step away and come back to it. */
+  endAfter: 30 * 60_000,
   /** Starting again after a wait: this far ahead, so every screen starts on the same frame. */
   lead: 700,
   /** The shared next-episode countdown. */
@@ -152,13 +160,25 @@ export const newer = (held: number, incoming: number) => incoming > held;
 
 export const present = (m: Member, now: number) => now - m.seen < together.goneAfter;
 
-/** A screen says how it is: joined if new, its state's start kept unless it changed. */
+/** Where someone stands with a party: asked and hasn't come, in it (watching now or stepped away), or neither. */
+export type Place = "invited" | "in" | "out";
+export function placeOf(party: Pick<Party, "invited" | "joined">, username: string): Place {
+  const u = username.toLowerCase();
+  return party.joined.includes(u) ? "in" : party.invited.includes(u) ? "invited" : "out";
+}
+
+/** A screen says how it is: joined if new (its person is in the party from then, and no longer asked), its state's start kept unless it changed. */
 export function report(party: Party, who: { client: string; username: string }, state: MemberState, now: number): Party {
+  const u = who.username.toLowerCase();
   const known = party.members.find((m) => m.client === who.client);
   const members = known
     ? party.members.map((m) => (m.client === who.client ? { ...m, state, since: m.state === state ? m.since : now, seen: now } : m))
-    : [...party.members, { client: who.client, username: who.username.toLowerCase(), state, since: now, seen: now, joined: now }];
-  const next = { ...party, members, emptySince: null };
+    : [...party.members, { client: who.client, username: u, state, since: now, seen: now, joined: now }];
+  const next = {
+    ...party, members, emptySince: null,
+    joined: party.joined.includes(u) ? party.joined : [...party.joined, u],
+    invited: party.invited.includes(u) ? party.invited.filter((x) => x !== u) : party.invited,
+  };
   /* Who's buffering or back is news to everyone; a report that changes nothing isn't. */
   return !known || known.state !== state || !present(known, now) ? bump(next, {}, now) : next;
 }
@@ -170,10 +190,30 @@ export function seen(party: Party, clients: Iterable<string>, now: number): Part
   return { ...party, members: party.members.map((m) => (here.has(m.client) ? { ...m, seen: now } : m)) };
 }
 
-export function leave(party: Party, client: string, now: number): Party {
+/** Over: ended, or nobody has been watching for `endAfter` (a party let go from memory is ended by whoever looks next). */
+export const over = (party: Party, now: number) => party.ended || (party.emptySince !== null && now - party.emptySince >= together.endAfter);
+
+/** A screen goes (the player was closed): nobody waits for it, and its person is still in the party. */
+export function stepOut(party: Party, client: string, now: number): Party {
   if (!party.members.some((m) => m.client === client)) return party;
   const members = party.members.filter((m) => m.client !== client);
   return bump(handOver({ ...party, members, emptySince: members.some((m) => present(m, now)) ? null : (party.emptySince ?? now) }), {}, now);
+}
+
+/** Leaving on purpose: the screen goes, and its person is out of the party unless another screen of theirs is still watching. */
+export function leave(party: Party, client: string, now: number, username?: string): Party {
+  const u = (username ?? party.members.find((m) => m.client === client)?.username ?? "").toLowerCase();
+  const p = stepOut(party, client, now);
+  if (!p.joined.includes(u) || p.members.some((m) => m.username === u)) return p;
+  return bump(p, { joined: p.joined.filter((x) => x !== u) }, now);
+}
+
+/** Out of it altogether, every screen of theirs: they went into another party, and someone is in one at a time. */
+export function takeOut(party: Party, username: string, now: number): Party {
+  const u = username.toLowerCase();
+  if (!party.joined.includes(u) && !party.members.some((m) => m.username === u)) return party;
+  const members = party.members.filter((m) => m.username !== u);
+  return bump(handOver({ ...party, members, joined: party.joined.filter((x) => x !== u), emptySince: members.some((m) => present(m, now)) ? null : (party.emptySince ?? now) }), {}, now);
 }
 
 /** The host left: the person on the screen that's been here longest takes over. */
@@ -355,6 +395,7 @@ export function newParty(id: string, host: { username: string; client: string },
   return {
     id, host: username, hostOnly: false,
     invited: [...new Set(invited.map((u) => u.toLowerCase()).filter((u) => u && u !== username))].slice(0, 20),
+    joined: [username],
     timeline: { ...timeline, playing: true, rate: 1, at: now },
     seq: 1, moved: 1,
     hold: { reason: "loading", waitingFor: [host.client], since: now, resume: true },
@@ -365,7 +406,7 @@ export function newParty(id: string, host: { username: string; client: string },
 }
 
 export function invite(party: Party, usernames: string[], now: number): Party {
-  const add = usernames.map((u) => u.toLowerCase()).filter((u) => u && u !== party.host && !party.invited.includes(u));
+  const add = usernames.map((u) => u.toLowerCase()).filter((u) => u && !party.joined.includes(u) && !party.invited.includes(u));
   if (!add.length) return party;
   return bump(party, { invited: [...party.invited, ...add].slice(0, 20) }, now);
 }
@@ -383,7 +424,10 @@ export function addChat(party: Party, username: string, text: string, id: string
 }
 
 export type PartyView = {
-  id: string; host: string; hostOnly: boolean; invited: string[]; seq: number; moved: number;
+  id: string; host: string; hostOnly: boolean; invited: string[];
+  /** Who's in it, watching now or stepped away. */
+  joined: string[];
+  seq: number; moved: number;
   timeline: Timeline & { label?: string }; hold: Hold | null; countdown: Countdown | null; by: Party["by"];
   members: { client: string; username: string; state: MemberState; present: boolean }[];
   ended: boolean;
@@ -393,7 +437,7 @@ export type PartyView = {
 /** What screens are sent: the state, without the chat (sent on its own) and the bookkeeping. */
 export function viewOf(party: Party, now: number): PartyView {
   return {
-    id: party.id, host: party.host, hostOnly: party.hostOnly, invited: party.invited, seq: party.seq, moved: party.moved,
+    id: party.id, host: party.host, hostOnly: party.hostOnly, invited: party.invited, joined: party.joined, seq: party.seq, moved: party.moved,
     timeline: party.timeline, hold: party.hold, countdown: party.countdown, by: party.by ?? null,
     members: party.members.map((m) => ({ client: m.client, username: m.username, state: m.state, present: present(m, now) })),
     ended: party.ended, now,
@@ -429,16 +473,22 @@ export function saveParty(db: DatabaseSync, party: Party) {
     .run(party.id, JSON.stringify(party), party.updatedAt, party.ended ? 1 : 0);
 }
 
+/** A party as it was written down; one from before `joined` was kept has its host and its screens' people in it. */
+function read(body: string): Party {
+  const p = JSON.parse(body) as Party;
+  return p.joined ? p : { ...p, joined: [...new Set([p.host, ...p.members.map((m) => m.username)])] };
+}
+
 export function loadParty(db: DatabaseSync, id: string): Party | null {
   const row = db.prepare("SELECT body FROM parties WHERE id = ?").get(id) as { body: string } | undefined;
-  return row ? (JSON.parse(row.body) as Party) : null;
+  return row ? read(row.body) : null;
 }
 
 /** Parties still going that someone started, is in, or was asked to. */
 export function partiesFor(db: DatabaseSync, username: string, now: number): Party[] {
   const u = username.toLowerCase();
   const rows = db.prepare("SELECT body FROM parties WHERE ended = 0 AND updated_at > ? ORDER BY updated_at DESC LIMIT 50").all(now - 12 * 60 * 60 * 1000) as { body: string }[];
-  return rows.map((r) => JSON.parse(r.body) as Party).filter((p) => p.host === u || p.invited.includes(u) || p.members.some((m) => m.username === u));
+  return rows.map((r) => read(r.body)).filter((p) => p.host === u || placeOf(p, u) !== "out" || p.members.some((m) => m.username === u));
 }
 
 /** Who someone has watched with or asked lately (parties are kept a week after they end), most recent first. */
@@ -447,9 +497,9 @@ export function recentWith(db: DatabaseSync, username: string): string[] {
   const rows = db.prepare("SELECT body FROM parties ORDER BY updated_at DESC LIMIT 200").all() as { body: string }[];
   const out: string[] = [];
   for (const r of rows) {
-    const p = JSON.parse(r.body) as Party;
-    if (p.host !== u && !p.invited.includes(u) && !p.members.some((m) => m.username === u)) continue;
-    for (const x of [p.host, ...(p.host === u ? p.invited : []), ...p.members.map((m) => m.username)]) if (x !== u && !out.includes(x)) out.push(x);
+    const p = read(r.body);
+    if (p.host !== u && placeOf(p, u) === "out" && !p.members.some((m) => m.username === u)) continue;
+    for (const x of [p.host, ...(p.host === u ? p.invited : []), ...p.joined, ...p.members.map((m) => m.username)]) if (x !== u && !out.includes(x)) out.push(x);
   }
   return out;
 }

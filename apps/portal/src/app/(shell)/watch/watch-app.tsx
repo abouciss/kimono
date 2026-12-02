@@ -16,7 +16,7 @@ import { HotPage, ListPage, SearchPage } from "./pages";
 import { Player, type PlayerHandle } from "./player";
 import { SettingsPage } from "./settings";
 import { TitleSheet } from "./title";
-import { screenId, together, type Invite } from "./party";
+import { partyFace, partyWhat, partyWho, screenId, together, type Invite } from "./party";
 
 /*
  * Kimono Watch on the web (design/mockups/watch is the reference): who's
@@ -78,9 +78,10 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
   const [people, setPeople] = useState<Person[]>(household);
   /* Their friends, the ones watched with lately first: what Watch together suggests. */
   const [friends, setFriends] = useState<string[]>([]);
-  const [invites, setInvites] = useState<Invite[]>([]);
   const [parties, setParties] = useState<Invite[]>([]);
-  const [dismissed, setDismissed] = useState<string[]>([]);
+  /* Invites answered "Not now": no card again this visit; they wait on the Friends page while the party's on. */
+  const [dismissed, setDismissed] = useState<string[]>(() => { try { return JSON.parse(sessionStorage.getItem("kw.later") ?? "[]") as string[]; } catch { return []; } });
+  const later = useCallback((id: string) => setDismissed((d) => { const next = [...d.filter((x) => x !== id), id].slice(-30); try { sessionStorage.setItem("kw.later", JSON.stringify(next)); } catch { /* this visit only */ } return next; }), []);
   const [asking, setAsking] = useState<{ titleId: string; season: number; episode: number; position: number } | null>(null);
   const [arriving, setArriving] = useState<string | null>(() => readParty());
   const [picking, setPicking] = useState<string | null>(null);
@@ -270,14 +271,20 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
   }), [me, accent, prefs, say, listIds, setMark, loadHome]);
 
   /* ───── Watch together: who's asked you, and starting one ───── */
+  const lookParties = useRef<() => void>(() => {});
   useEffect(() => {
     if (!profile) return;
     let stop = false;
-    const look = () => together.list().then(async (l) => { await circleSettled(); if (stop) return; setPeople(keep(l.people.length ? l.people : household)); setFriends(keep(l.friends ?? [])); setInvites(keep(l.parties.filter((p) => p.invited))); setParties(keep(l.parties)); }, () => {});
+    const look = () => together.list().then(async (l) => { await circleSettled(); if (stop) return; setPeople(keep(l.people.length ? l.people : household)); setFriends(keep(l.friends ?? [])); setParties(keep(l.parties)); }, () => {});
     look();
+    lookParties.current = look;
     const timer = setInterval(() => { if (!document.hidden) look(); }, 15_000);
-    return () => { stop = true; clearInterval(timer); };
+    return () => { stop = true; clearInterval(timer); lookParties.current = () => {}; };
   }, [profile, household]);
+  const onAway = useCallback(() => lookParties.current(), []);
+  /* Out of a party, or no to an invite: gone from every list at once, then the server's word. */
+  const leaveParty = useCallback((id: string) => { setParties((now) => now.filter((p) => p.id !== id)); void together.leave(id).then(() => lookParties.current()); }, []);
+  const declineParty = useCallback((id: string) => { setParties((now) => now.filter((p) => p.id !== id)); void together.decline(id).then(() => lookParties.current()); }, []);
   const joinParty = useCallback((id: string) => {
     setArriving(null); setSheetId(null); setPlaying(true);
     player.current?.join(id);
@@ -316,7 +323,10 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
     const here = player.current?.where();
     if (here) setAsking(here);
   }, []);
-  const invite = invites.find((p) => !dismissed.includes(p.id));
+  /* At the foot of every page while they're in a party: a pill that goes back into it. Else, someone asking (not on Friends, which lists them). */
+  const mine = parties.find((p) => p.place === "in");
+  const invite = mine || page === "friends" ? undefined : parties.find((p) => p.place === "invited" && !dismissed.includes(p.id));
+  const partyList = { parties, people, me: me.username, onJoin: joinParty, onLeave: leaveParty, onDecline: declineParty };
 
   const exitPlayer = useCallback((changed: boolean) => {
     setPlaying(false);
@@ -372,7 +382,7 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
         {page === "home" ? <HomePage home={home} filter={filter} setFilter={chooseShelf} chipsAway={scrolled} more={moreLoading} onMore={loadMore} friends={<FriendsRow onJoin={joinParty} onAll={() => go("friends")} />} />
           : page === "settings" ? <SettingsPage me={me} onSwitch={switchProfile} signOut={signOut} />
           : page === "hot" ? <HotPage ids={hotIds} />
-          : page === "friends" ? <FriendsPage onJoin={joinParty} />
+          : page === "friends" ? <FriendsPage onJoin={joinParty} together={partyList} />
             : <ListPage cards={listCards} />}
         <nav className="kw-bnav" aria-label="Sections">
           {([["home", "home", "Home"], ["friends", "group", "Friends"], ["list", "bookmark", "My list"]] as const).map(([to, icon, label]) => <button key={to} aria-current={page === to ? "page" : undefined} onClick={() => go(to)}>
@@ -382,14 +392,19 @@ export function WatchApp({ me, household, accent, signOut, phoneApp = false }: {
       </div>}
       {searching ? <SearchPage onClose={() => setSearching(false)} /> : null}
       {sheetId && profile ? <TitleSheet key={sheetId} id={sheetId} onClose={closeSheet} refreshKey={refreshKey} leaving={sheetLeaving} /> : null}
-      <Player ref={player} onExit={exitPlayer} me={me.username} people={people} onTogether={fromPlayer} onParty={onParty} onPlace={onPlace} />
+      <Player ref={player} onExit={exitPlayer} me={me.username} people={people} onTogether={fromPlayer} onParty={onParty} onAway={onAway} onPlace={onPlace} />
       <JoinAsks open={playing} partyOf={() => player.current?.party() ?? null} where={() => player.current?.where() ?? null} onJoin={joinParty} />
       {asking ? <TogetherDialog people={people.filter((p) => p.username.toLowerCase() !== me.username.toLowerCase())} friends={friends} onStart={(list, copy) => void startParty(list, copy)} onClose={() => setAsking(null)} /> : null}
       {arriving && profile && !playing ? <Arriving id={arriving} people={people} onJoin={() => joinParty(arriving)} onClose={() => { setArriving(null); partyInUrl = null; const p = readPlace(); writePlace(p.page, p.title, false, p.play); }} /> : null}
+      {mine && profile && !playing && !arriving ? <button className="kw-inparty" onClick={() => joinParty(mine.id)} aria-label={`Back into the watch party: ${partyWhat(mine)}`}>
+        <span className="kw-am-faces">{[...new Set([partyFace(mine, me.username), ...mine.watching.filter((u) => u.toLowerCase() !== me.username.toLowerCase())])].slice(0, 3).map((u) => <InviteFace key={u} person={people.find((x) => x.username.toLowerCase() === u.toLowerCase()) ?? { username: u, name: u === mine.host ? mine.hostName : u, picture: null }} />)}</span>
+        <span><b>In a watch party</b><small>{partyWhat(mine)} · {partyWho(mine, me.username, people)}</small></span>
+        <Icon name="play" />
+      </button> : null}
       {invite && profile && !playing && !arriving ? <div className="kw-invite" role="status">
         <InviteFace person={people.find((x) => x.username.toLowerCase() === invite.host) ?? { username: invite.host, name: invite.hostName, picture: null }} />
         <div><b>{invite.hostName.split(" ")[0]} is watching {invite.title?.name ?? "something"}</b><span>{invite.season ? `S${invite.season}:E${invite.episode} · ` : ""}Watch together?</span></div>
-        <button className="kw-btn kw-tonal" onClick={() => { setDismissed((d) => [...d, invite.id]); void together.decline(invite.id); }}>Not now</button>
+        <button className="kw-btn kw-tonal" onClick={() => later(invite.id)}>Not now</button>
         <button className="kw-btn kw-primary" onClick={() => joinParty(invite.id)}><Icon name="play" />Join</button>
       </div> : null}
       <Toast message={toast} />
@@ -422,26 +437,24 @@ function AccountMenu({ profile, people, parties, onJoin, onSwitch, phoneApp }: {
   };
   const me = profile.username.toLowerCase();
   const others = people.filter((p) => p.username.toLowerCase() !== me);
-  const live = parties.filter((p) => p.host !== me || p.watching.length > 1);
   const watching = new Set(parties.flatMap((p) => p.watching.map((u) => u.toLowerCase())));
   const personOf = (u: string) => people.find((x) => x.username.toLowerCase() === u.toLowerCase());
   return <div className="kw-sdrop kw-account" ref={box}>
     <button className="kw-avatar" aria-label="Account" aria-haspopup="menu" aria-expanded={open} style={{ background: faceOf(profile.username), overflow: "hidden", padding: 0 }} onClick={() => (open ? close() : setOpen(true))}>
       <Portrait name={profile.name} username={profile.username} picture={profile.picture} size={32} frame={false} />
     </button>
-    {live.length ? <i className="kw-live-dot" aria-hidden="true" /> : null}
+    {parties.length ? <i className="kw-live-dot" aria-hidden="true" /> : null}
     {open ? <div className={cx("kw-smenu kw-amenu", shown && "kw-on")} role="menu">
       <div className="kw-am-me"><InviteFace person={profile} /><span><b>{profile.name}</b><small>{profile.username}</small></span></div>
-      {live.length ? <>
+      {parties.length ? <>
         <div className="kw-menu-rule" />
-        <p className="kw-menu-h">Watching now</p>
-        {live.map((p) => {
-          const host = personOf(p.host) ?? { username: p.host, name: p.hostName, picture: null };
-          const with_ = p.watching.filter((u) => u.toLowerCase() !== p.host);
+        <p className="kw-menu-h">Watch together</p>
+        {parties.map((p) => {
+          const faces = [...new Set([partyFace(p, me), ...p.watching.filter((u) => u.toLowerCase() !== me)])];
           return <div key={p.id} className="kw-am-party">
-            <span className="kw-am-faces"><InviteFace person={host} />{with_.slice(0, 2).map((u) => <InviteFace key={u} person={personOf(u) ?? { username: u, name: u, picture: null }} />)}</span>
-            <span><b>{p.host === me ? "Your party" : `${(p.hostName || p.host).split(" ")[0]}${with_.length ? ` +${with_.length}` : ""}`}</b><small>{p.title?.name ?? "Picking something"}{p.season ? ` · S${p.season}:E${p.episode}` : ""}</small></span>
-            <button className="kw-btn kw-tonal" onClick={() => { close(); onJoin(p.id); }}>{p.watching.some((u) => u.toLowerCase() === me) ? "Back in" : "Join"}</button>
+            <span className="kw-am-faces">{faces.slice(0, 3).map((u) => <InviteFace key={u} person={personOf(u) ?? { username: u, name: u, picture: null }} />)}</span>
+            <span><b>{partyWhat(p)}</b><small>{partyWho(p, me, people)}</small></span>
+            <button className="kw-btn kw-tonal" onClick={() => { close(); onJoin(p.id); }}>{p.place === "in" ? "Back in" : "Join"}</button>
           </div>;
         })}
       </> : null}

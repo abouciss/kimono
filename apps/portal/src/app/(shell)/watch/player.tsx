@@ -57,11 +57,13 @@ type PlayerProps = {
   onTogether: () => void;
   /** The party this screen is in, or none, for the address. */
   onParty: (id: string | null) => void;
+  /** This screen stepped away from a party or left it: the pages' list of parties is out of date. */
+  onAway: () => void;
   /** What's playing, once it's known (a film has no episode), for the address. */
   onPlace?: (titleId: string, ep: Ref | null) => void;
 };
 
-export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }: PlayerProps) {
+export function Player({ ref, onExit, me, people, onTogether, onParty, onAway, onPlace }: PlayerProps) {
   const watch = useWatch();
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -311,15 +313,16 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
   /* ───── Joining a party, and leaving it ───── */
   const chatIds = useRef(new Set<string>());
   const prevParty = useRef<PartyView | null>(null);
-  const leaveParty = useCallback((tellServer: boolean) => {
+  /* "away": the player closes or plays something else, and the party stays theirs to come back to. "leave": out of it. "over": it ended. */
+  const leaveParty = useCallback((how: "away" | "leave" | "over") => {
     const link = live.current.link;
     if (!link) return;
-    if (tellServer) link.leave(); else link.close();
+    if (how === "leave") link.leave(); else if (how === "away") void link.stepOut().then(() => onAway()); else link.close();
     live.current.link = null; prevParty.current = null; clearTimeout(live.current.startTimer);
     setParty(null); setChat([]); chatIds.current = new Set(); setChatOpen(false); setUnread(0); setFloats([]); setOnline(true);
     if (video.current) video.current.playbackRate = speed;
     onParty(null);
-  }, [onParty, speed]);
+  }, [onAway, onParty, speed]);
 
   const say = useCallback((text: string, ms?: number) => setNote({ text, at: Date.now(), ms }), []);
   /* Not the audio asked for (no copy has it, or this copy's file lacks it): said as it starts. */
@@ -338,7 +341,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
   }, [play, loading, movie, say]);
   const join = useCallback(async (partyId: string) => {
     if (live.current.link?.id === partyId) return;
-    leaveParty(true);
+    leaveParty("away");
     let first: Awaited<ReturnType<typeof together.peek>>;
     try { first = await together.peek(partyId); } catch (error) { watch.toast(error instanceof Error ? error.message : "That didn't work."); return; }
     const link = new PartyLink(partyId, {
@@ -354,7 +357,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
         setFloats((now) => [...now.slice(-14), r]);
         setTimeout(() => setFloats((now) => now.filter((x) => x.id !== r.id)), 2800);
       },
-      ended: () => { say("The watch party has ended"); leaveParty(false); },
+      ended: (moved) => { say(moved ? "You joined another watch party" : "The watch party has ended"); leaveParty("over"); },
       online: setOnline,
     });
     link.seed(first.state);
@@ -372,7 +375,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
 
   const exitRef = useRef<() => void>(() => {});
   useImperativeHandle(ref, () => ({
-    start: (id, at) => { leaveParty(true); begin(id, at); },
+    start: (id, at) => { leaveParty("away"); begin(id, at); },
     join: (partyId) => { void join(partyId); },
     where: () => {
       const l = live.current, v = video.current;
@@ -385,7 +388,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
 
   const exit = useCallback(() => {
     save(true);
-    leaveParty(true);
+    leaveParty("away");
     live.current.token++;
     clearInterval(pctTimer.current); clearInterval(countTimer.current);
     const v = video.current;
@@ -667,8 +670,9 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
     const name = (u: string) => firstOf(u);
     const here = (p: PartyView) => new Set(p.members.filter((m) => m.present).map((m) => m.username));
     const was = here(before), now = here(party);
-    for (const u of now) if (!was.has(u) && u !== me.toLowerCase()) say(`${name(u)} joined`);
-    for (const u of was) if (!now.has(u) && u !== me.toLowerCase()) say(`${name(u)} left`);
+    /* Someone new joined, or left for good; someone who's in it stepped away or is back. */
+    for (const u of now) if (!was.has(u) && u !== me.toLowerCase()) say(before.joined?.includes(u) ? `${name(u)} is back` : `${name(u)} joined`);
+    for (const u of was) if (!now.has(u) && u !== me.toLowerCase()) say(party.joined?.includes(u) ? `${name(u)} stepped away` : `${name(u)} left`);
     const by = party.by;
     if (party.moved !== before.moved && by && by.client !== link.client) {
       const at = clock(party.timeline.position);
@@ -1044,7 +1048,7 @@ export function Player({ ref, onExit, me, people, onTogether, onParty, onPlace }
         onInvite={(u) => { void live.current.link?.invite([u]); say(`Invited ${firstOf(u)}`); }}
         onHostOnly={(on) => void live.current.link?.command("host-only", { on })}
         onCopy={() => { const url = `${location.origin}/watch?party=${party.id}`; navigator.clipboard?.writeText(url).then(() => say("Link copied"), () => say(url)); }}
-        onLeave={() => { setSheet(null); leaveParty(true); say("You left the watch party"); }} /> : null}
+        onLeave={() => { setSheet(null); leaveParty("leave"); say("You left the watch party"); onAway(); }} /> : null}
     </div>
 
     <div className={cx("kw-post", postOut && "kw-out")}>
