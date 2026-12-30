@@ -110,8 +110,11 @@ private val notes = RoomApp(app.kimono.data.Notes.APP_ID, "Notes", "#b56d78", "n
 /* Books: Home left of the bloom, your shelf right. Search is on Home, opened over it. */
 private val books = RoomApp(app.kimono.data.Books.APP_ID, "Books", "#5b6b3f", "book", listOf(Room("books", "Home", "home")), listOf(Room("books/shelf", "Shelf", "book")))
 
-/* Music: Home left of the bloom, You right; gilt, as Music sets it itself. Search is in Home's header, opened over it, and keeps the bar. */
-private val music = RoomApp(app.kimono.data.Music.APP_ID, "Music", app.kimono.data.Music.GOLD, "music", listOf(Room("music", "Home", "home")), listOf(Room("music/you", "You", "person")))
+/*
+ * Music: Home left of the bloom, Search right; gilt, as Music sets it itself. You is in Home's header.
+ * Everything opened in Music (an artist, an album, a playlist, You) keeps the bar, with no room lit.
+ */
+private val music = RoomApp(app.kimono.data.Music.APP_ID, "Music", app.kimono.data.Music.GOLD, "music", listOf(Room("music", "Home", "home")), listOf(Room("music/search", "Search", "search")))
 
 /* Prayer: Today left of the bloom, the coming Days right. */
 private val prayer = RoomApp(app.kimono.prayer.Prayers.APP_ID, "Times", app.kimono.prayer.Prayers.ACCENT, "crescent", listOf(Room("prayer", "Today", "moon")), listOf(Room("prayer/days", "Days", "lk-calendar")))
@@ -124,10 +127,12 @@ fun appOfRoom(route: String?): RoomApp? = when (route) {
     "vpn", "vpn/people", "vpn/connect" -> vpn
     "notes", "notes/{notebook}", "notes-shared" -> notes
     "books", "books/shelf" -> books
-    "music", "music/you", "music/search" -> music
     "prayer", "prayer/days" -> prayer
-    else -> null
+    else -> if (route == "music" || route?.startsWith("music/") == true) music else null
 }
+
+/** A Music screen opened over Home or Search rather than one of its rooms: it slides in, as any screen opened from another does. */
+fun opensOverRoom(route: String?) = route?.startsWith("music/") == true && route != "music/search"
 
 /** An app's mark for its own header: its bloom, in the colour its launcher gives it. */
 @Composable

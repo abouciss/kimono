@@ -27,6 +27,10 @@ import kotlinx.serialization.json.add
 @Serializable data class ArtistRef(val key: String, val name: String)
 @Serializable data class AlbumRef(val key: String, val title: String, val cover: String? = null)
 
+/** Something opened or played from search (a song, an album, an artist), as Recently Searched lists it; a song carries itself, to play again. */
+@Serializable
+data class SearchFind(val kind: String, val key: String, val title: String, val caption: String, val cover: String? = null, val track: Track? = null)
+
 @Serializable
 data class Track(
     val key: String, val title: String, val artists: List<ArtistRef> = emptyList(), val album: AlbumRef? = null,

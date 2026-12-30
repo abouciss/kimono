@@ -46,6 +46,7 @@ import app.kimono.data.MusicHome
 import app.kimono.data.MusicMe
 import app.kimono.data.QueueSource
 import app.kimono.data.SearchResults
+import app.kimono.data.SearchFind
 import app.kimono.data.Track
 import app.kimono.music.MusicPlayer
 import app.kimono.music.megabytes
@@ -60,9 +61,10 @@ import kotlinx.coroutines.launch
 
 /** Music's header: its name, the room you're in beside it, search at the right. */
 @Composable
-private fun MusicHead(title: String, openSearch: (() -> Unit)?, back: (() -> Unit)? = null) {
+private fun MusicHead(title: String, back: (() -> Unit)? = null, me: app.kimono.data.AccountProfile? = null, openYou: (() -> Unit)? = null) {
     app.kimono.ui.AppHead(title, mark = { app.kimono.AppMark(app.kimono.data.Music.APP_ID) }, Modifier.statusBarsPadding(), onBack = back) {
-        if (openSearch != null) IconButton(onClick = openSearch) { Icon(kimonoIcon("search"), "Search") }
+        /* You (your playlists, likes, downloads and history) is your face at the top of Home, as Apple Music has it; Search is in the bar. */
+        if (openYou != null) IconButton(onClick = openYou) { app.kimono.ui.Portrait(me?.picture, me?.name, me?.username, 32.dp) }
     }
 }
 
@@ -71,7 +73,7 @@ private fun greeting(hour: Int) = when (hour) { in 5..11 -> "Good morning"; in 1
 /* ── Home ───────────────────────────────────────────────────────────────── */
 
 @Composable
-fun MusicHomeScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go: MusicGo, openSearch: () -> Unit) {
+fun MusicHomeScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go: MusicGo, openYou: () -> Unit) {
     val firstName = me?.name?.substringBefore(' ')?.takeIf { it.isNotBlank() }
     val music = player.music
     var home by remember { mutableStateOf(music.known<MusicHome>("home")) }
@@ -91,7 +93,7 @@ fun MusicHomeScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go
     WhileShown(Unit) { while (true) { app.kimono.data.attempt { music.friends() }.onSuccess { friends = it }; app.kimono.data.attempt { music.parties() }.onSuccess { parties = it }; delay(30_000) } }
     LaunchedEffect(Unit) { app.kimono.data.attempt { music.sent() }.onSuccess { sent = it } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { MusicHead("Music", openSearch) }
+        item { MusicHead("Music", me = me, openYou = openYou) }
         item {
             Text("${greeting(player.localHour())}${firstName?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
         }
@@ -404,7 +406,7 @@ private fun FriendRecord(player: MusicPlayer, f: FriendListening, go: MusicGo) {
 /* ── Search ─────────────────────────────────────────────────────────────── */
 
 @Composable
-fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
+fun MusicSearchScreen(player: MusicPlayer, go: MusicGo) {
     var text by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<SearchResults?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -415,10 +417,19 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun putAway() { keyboard?.hide(); focusManager.clearFocus() }
-    /* A search is kept once you act on it (send it, play from it, open what it found), not for every letter typed. */
-    fun kept() = player.searched(text)
-    val open: MusicGo = { kept(); go(it) }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    /* Recently Searched keeps what you opened or played from the results, not what you typed. */
+    fun keep(t: Track) = player.searched(SearchFind("song", t.key, t.title, listOf("Song", t.byline).filter { it.isNotBlank() }.joinToString(" · "), t.cover, t))
+    fun findOf(route: String): SearchFind? {
+        val f = found ?: return null
+        (f.artists + f.genre?.artists.orEmpty()).firstOrNull { MusicRoutes.artist(it.key) == route }?.let { return SearchFind("artist", it.key, it.name, "Artist", it.picture) }
+        f.albums.firstOrNull { MusicRoutes.album(it.key) == route }?.let { a ->
+            val kind = when (a.kind) { "single" -> "Single"; "ep" -> "EP"; "compile" -> "Compilation"; else -> "Album" }
+            return SearchFind("album", a.key, a.title, listOfNotNull(kind, a.artist?.name).joinToString(" · "), a.cover)
+        }
+        (f.tracks + f.genre?.tracks.orEmpty()).firstOrNull { MusicRoutes.song(it.key) == route }?.let { return SearchFind("song", it.key, it.title, "Song · ${it.byline}", it.cover, it) }
+        return null
+    }
+    val open: MusicGo = { route -> findOf(route)?.let { player.searched(it) }; go(route) }
     LaunchedEffect(text) {
         linked = null
         if (text.isBlank()) { found = null; problem = null; return@LaunchedEffect }
@@ -427,7 +438,7 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
             found = null; problem = null; busy = true
             try {
                 app.kimono.data.attempt { player.music.track("yt:$video").track }
-                    .onSuccess { t -> linked = t; putAway(); player.playWithRadio(t) }
+                    .onSuccess { t -> linked = t; putAway(); keep(t); player.playWithRadio(t) }
                     .onFailure { problem = if (it.message == app.kimono.data.OFFLINE) "No connection, so that video can't be reached." else "That YouTube link didn't open as a song." }
             } finally { busy = false }
             return@LaunchedEffect
@@ -450,7 +461,7 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
     val stuck by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
     /* Above the keyboard while it's up, so the last results aren't under it. */
     LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { MusicHead("Search", null, back) }
+        item { MusicHead("Search") }
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
         stickyHeader(key = "field") {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).then(if (stuck) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier)) {
@@ -458,23 +469,37 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
                     text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus), singleLine = true,
                     placeholder = { Text("Songs, albums, artists, genres") }, leadingIcon = { Icon(kimonoIcon("search"), null) },
                     trailingIcon = { if (busy) app.kimono.ui.InkLoader(size = 22.dp) else if (text.isNotEmpty()) IconButton(onClick = { text = "" }) { Icon(kimonoIcon("close"), "Clear") } },
-                    shape = RoundedCornerShape(28.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { kept(); putAway() }),
+                    shape = RoundedCornerShape(28.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { putAway() }),
                 )
             }
         }
-        /* With the field empty, what you searched for lately: tap one to search it again. */
+        /*
+         * With the field empty, Recently Searched, as Apple Music has it: the songs, albums and artists you
+         * opened or played from search, newest first. A song plays again; an album or artist opens.
+         */
         if (text.isBlank() && player.searches.isNotEmpty()) {
             item(key = "recent") {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recent searches", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recently Searched", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     TextButtonSmall("Clear") { player.forgetSearch(null) }
                 }
             }
-            items(player.searches, key = { "r$it" }) { q ->
-                Row(Modifier.fillMaxWidth().clickable { text = q; player.searched(q); putAway() }.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(kimonoIcon("clock"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                    Text(q, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
-                    IconButton(onClick = { player.forgetSearch(q) }) { Icon(kimonoIcon("close"), "Remove “$q”", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(player.searches, key = { "r" + it.kind + it.key }) { find ->
+                val t = find.track
+                if (find.kind == "song" && t != null) SongRow(player, t, { player.searched(find); player.playWithRadio(t) }, go)
+                else Row(
+                    Modifier.fillMaxWidth().clickable {
+                        player.searched(find)
+                        go(if (find.kind == "artist") MusicRoutes.artist(find.key) else MusicRoutes.album(find.key))
+                    }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Cover(find.cover, 48.dp, round = find.kind == "artist", corner = 8.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(find.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(find.caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(kimonoIcon("chevron"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -496,22 +521,22 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
                 }
                 PlayAll(player, g.tracks, src, Modifier.padding(vertical = 8.dp), download = false)
             }
-            itemsIndexed(g.tracks.take(8), key = { _, t -> "g" + t.key }) { i, t -> SongRow(player, t, { kept(); player.pick(g.tracks, i, src) }, open) }
+            itemsIndexed(g.tracks.take(8), key = { _, t -> "g" + t.key }) { i, t -> SongRow(player, t, { keep(t); player.pick(g.tracks, i, src) }, open) }
             if (g.artists.isNotEmpty()) item(key = "gartists") { Shelf("Artists") { items(g.artists, key = { "ga" + it.key }) { ArtistTile(it, open, 100.dp) } } }
             if (g.tracks.size > 8) {
                 item(key = "gmore") { Text("More ${g.title}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(g.tracks.drop(8), key = { _, t -> "gm" + t.key }) { i, t -> SongRow(player, t, { kept(); player.pick(g.tracks, i + 8, src) }, open) }
+                itemsIndexed(g.tracks.drop(8), key = { _, t -> "gm" + t.key }) { i, t -> SongRow(player, t, { keep(t); player.pick(g.tracks, i + 8, src) }, open) }
             }
             if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, open) } } }
             if (f.tracks.isNotEmpty()) {
                 item { Text("Named “$text”", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(f.tracks.take(10), key = { _, t -> "s" + t.key }) { _, t -> SongRow(player, t, { kept(); player.playWithRadio(t) }, open) }
+                itemsIndexed(f.tracks.take(10), key = { _, t -> "s" + t.key }) { _, t -> SongRow(player, t, { keep(t); player.playWithRadio(t) }, open) }
             }
         } else if (f != null) {
             if (f.artists.isNotEmpty()) item { Shelf("Artists") { items(f.artists, key = { it.key }) { ArtistTile(it, open, 100.dp) } } }
             if (f.tracks.isNotEmpty()) {
                 item { Text("Songs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(f.tracks, key = { _, t -> "s" + t.key }) { i, t -> SongRow(player, t, { kept(); player.playWithRadio(t) }, open) }
+                itemsIndexed(f.tracks, key = { _, t -> "s" + t.key }) { i, t -> SongRow(player, t, { keep(t); player.playWithRadio(t) }, open) }
             }
             if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, open) } } }
             if (f.tracks.isEmpty() && f.albums.isEmpty() && f.artists.isEmpty()) item(key = "none") { NothingFound(text.trim()) }
@@ -533,7 +558,7 @@ private fun NothingFound(text: String) {
 /* ── You ────────────────────────────────────────────────────────────────── */
 
 @Composable
-fun MusicYouScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go: MusicGo, openSearch: () -> Unit) {
+fun MusicYouScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go: MusicGo, back: () -> Unit) {
     var mine by remember { mutableStateOf(player.music.known<MusicMe>("me")) }
     var problem by remember { mutableStateOf<String?>(null) }
     var tries by remember { mutableIntStateOf(0) }
@@ -542,7 +567,7 @@ fun MusicYouScreen(player: MusicPlayer, me: app.kimono.data.AccountProfile?, go:
     LaunchedEffect(tries) { app.kimono.data.attempt { player.music.me() }.onSuccess { mine = it; problem = null }.onFailure { if (mine == null) problem = it.message } }
     val kept = player.downloads.kept.collectAsState().value
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { MusicHead("You", openSearch) }
+        item { MusicHead("You", back) }
         item {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Portrait(me?.picture, me?.name, me?.username, 72.dp)

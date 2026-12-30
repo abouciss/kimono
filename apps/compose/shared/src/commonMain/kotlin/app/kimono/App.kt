@@ -353,7 +353,7 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
          * short way and cross-fade, forward to the left and back to the right,
          * and Android's predictive back gesture scrubs the same motion.
          */
-        fun between(from: String?, to: String?) = appOfRoom(from) != null && appOfRoom(to) != null
+        fun between(from: String?, to: String?) = appOfRoom(from) != null && appOfRoom(to) != null && !opensOverRoom(from) && !opensOverRoom(to)
         val settle = CubicBezierEasing(.05f, .7f, .1f, 1f)
         val axis = tween<IntOffset>(400, easing = settle)
         val arrive = fadeIn(tween(250, delayMillis = 100, easing = LinearOutSlowInEasing))
@@ -477,12 +477,12 @@ private fun SignedIn(session: Session, platform: Platform, profile: AccountProfi
             composable("books/search") {
                 AppAccentTheme(booksAccent()) { app.kimono.screens.BooksSearchScreen(books, platform, back = { nav.popBackStack() }) }
             }
-            /* Music: Home, You and Search in the bar; an artist, album, song, playlist or party opened over them. */
-            fun musicGo(to: String) { if (to == "music" || to == "music/you") goTab(to) else nav.navigate(to) }
+            /* Music: Home and Search in the bar; You, an artist, album, song, playlist or party opened over them. */
+            fun musicGo(to: String) { if (to == "music" || to == "music/search") goTab(to) else nav.navigate(to) }
             val gold = app.kimono.data.Music.GOLD
-            composable("music") { AppAccentTheme(gold) { app.kimono.screens.MusicHomeScreen(player, me, ::musicGo) { nav.navigate("music/search") } } }
-            composable("music/you") { AppAccentTheme(gold) { app.kimono.screens.MusicYouScreen(player, me, ::musicGo) { nav.navigate("music/search") } } }
-            composable("music/search") { AppAccentTheme(gold) { app.kimono.screens.MusicSearchScreen(player, ::musicGo) { nav.popBackStack() } } }
+            composable("music") { AppAccentTheme(gold) { app.kimono.screens.MusicHomeScreen(player, me, ::musicGo) { nav.navigate("music/you") } } }
+            composable("music/you") { AppAccentTheme(gold) { app.kimono.screens.MusicYouScreen(player, me, ::musicGo) { nav.popBackStack() } } }
+            composable("music/search") { AppAccentTheme(gold) { app.kimono.screens.MusicSearchScreen(player, ::musicGo) } }
             composable("music/liked") { AppAccentTheme(gold) { app.kimono.screens.MusicLikedScreen(player, ::musicGo) { nav.popBackStack() } } }
             composable("music/history") { AppAccentTheme(gold) { app.kimono.screens.MusicHistoryScreen(player, ::musicGo) { nav.popBackStack() } } }
             composable("music/downloads") { AppAccentTheme(gold) { app.kimono.screens.MusicDownloadsScreen(player, remember { platform.freeBytes() }, ::musicGo) { nav.popBackStack() } } }
