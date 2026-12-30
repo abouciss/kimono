@@ -98,6 +98,9 @@ export const forget = (prefix: string) => { for (const k of kept.keys()) if (k.s
 /* Addresses: Deezer's numbers in the path, so /music/artist/27 is Daft Punk; a YouTube song is yt-<video>. */
 export const idOf = (key: string) => key.startsWith("yt:") ? `yt-${key.slice(3)}` : key.replace(/^dz:/, "");
 /** A song's key from its address's id. */
+/** The video in a YouTube or YouTube Music link (watch?v=, youtu.be/, shorts/, embed/, live/), or null for anything else. */
+export const videoOf = (text: string): string | null =>
+  /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$/i.exec(text.trim())?.[1] ?? null;
 export const songKeyOf = (id: string) => id.startsWith("yt-") ? `yt:${id.slice(3)}` : `dz:${id}`;
 export const hrefOf = {
   artist: (key: string) => `/music/artist/${idOf(key)}`,

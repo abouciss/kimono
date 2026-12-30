@@ -409,13 +409,29 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
     var found by remember { mutableStateOf<SearchResults?>(null) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    /* A YouTube link pasted in: its video, as a song. */
+    var linked by remember { mutableStateOf<Track?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun putAway() { keyboard?.hide(); focusManager.clearFocus() }
+    /* A search is kept once you act on it (send it, play from it, open what it found), not for every letter typed. */
+    fun kept() = player.searched(text)
+    val open: MusicGo = { kept(); go(it) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(text) {
+        linked = null
         if (text.isBlank()) { found = null; problem = null; return@LaunchedEffect }
+        /* A YouTube link plays its video at once, as a song (and songs like it after, as a searched song does). Links aren't kept as searches. */
+        Music.videoOf(text)?.let { video ->
+            found = null; problem = null; busy = true
+            try {
+                app.kimono.data.attempt { player.music.track("yt:$video").track }
+                    .onSuccess { t -> linked = t; putAway(); player.playWithRadio(t) }
+                    .onFailure { problem = if (it.message == app.kimono.data.OFFLINE) "No connection, so that video can't be reached." else "That YouTube link didn't open as a song." }
+            } finally { busy = false }
+            return@LaunchedEffect
+        }
         delay(300)
         busy = true
         /* Typed on before it answered, this search is cancelled and the newer one carries on: only a real failure says so. */
@@ -442,11 +458,31 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
                     text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus), singleLine = true,
                     placeholder = { Text("Songs, albums, artists, genres") }, leadingIcon = { Icon(kimonoIcon("search"), null) },
                     trailingIcon = { if (busy) app.kimono.ui.InkLoader(size = 22.dp) else if (text.isNotEmpty()) IconButton(onClick = { text = "" }) { Icon(kimonoIcon("close"), "Clear") } },
-                    shape = RoundedCornerShape(28.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { putAway() }),
+                    shape = RoundedCornerShape(28.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { kept(); putAway() }),
                 )
             }
         }
+        /* With the field empty, what you searched for lately: tap one to search it again. */
+        if (text.isBlank() && player.searches.isNotEmpty()) {
+            item(key = "recent") {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recent searches", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButtonSmall("Clear") { player.forgetSearch(null) }
+                }
+            }
+            items(player.searches, key = { "r$it" }) { q ->
+                Row(Modifier.fillMaxWidth().clickable { text = q; player.searched(q); putAway() }.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(kimonoIcon("clock"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Text(q, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+                    IconButton(onClick = { player.forgetSearch(q) }) { Icon(kimonoIcon("close"), "Remove “$q”", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+        }
         problem?.let { p -> item { Text(p, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp)) } }
+        linked?.let { t ->
+            item(key = "linked") { Text("From YouTube", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
+            item(key = "y" + t.key) { SongRow(player, t, { player.playWithRadio(t) }, go) }
+        }
         val f = found
         val g = f?.genre
         if (f != null && g != null) {
@@ -460,24 +496,24 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo, back: () -> Unit) {
                 }
                 PlayAll(player, g.tracks, src, Modifier.padding(vertical = 8.dp), download = false)
             }
-            itemsIndexed(g.tracks.take(8), key = { _, t -> "g" + t.key }) { i, t -> SongRow(player, t, { player.pick(g.tracks, i, src) }, go) }
-            if (g.artists.isNotEmpty()) item(key = "gartists") { Shelf("Artists") { items(g.artists, key = { "ga" + it.key }) { ArtistTile(it, go, 100.dp) } } }
+            itemsIndexed(g.tracks.take(8), key = { _, t -> "g" + t.key }) { i, t -> SongRow(player, t, { kept(); player.pick(g.tracks, i, src) }, open) }
+            if (g.artists.isNotEmpty()) item(key = "gartists") { Shelf("Artists") { items(g.artists, key = { "ga" + it.key }) { ArtistTile(it, open, 100.dp) } } }
             if (g.tracks.size > 8) {
                 item(key = "gmore") { Text("More ${g.title}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(g.tracks.drop(8), key = { _, t -> "gm" + t.key }) { i, t -> SongRow(player, t, { player.pick(g.tracks, i + 8, src) }, go) }
+                itemsIndexed(g.tracks.drop(8), key = { _, t -> "gm" + t.key }) { i, t -> SongRow(player, t, { kept(); player.pick(g.tracks, i + 8, src) }, open) }
             }
-            if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, go) } } }
+            if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, open) } } }
             if (f.tracks.isNotEmpty()) {
                 item { Text("Named “$text”", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(f.tracks.take(10), key = { _, t -> "s" + t.key }) { _, t -> SongRow(player, t, { player.playWithRadio(t) }, go) }
+                itemsIndexed(f.tracks.take(10), key = { _, t -> "s" + t.key }) { _, t -> SongRow(player, t, { kept(); player.playWithRadio(t) }, open) }
             }
         } else if (f != null) {
-            if (f.artists.isNotEmpty()) item { Shelf("Artists") { items(f.artists, key = { it.key }) { ArtistTile(it, go, 100.dp) } } }
+            if (f.artists.isNotEmpty()) item { Shelf("Artists") { items(f.artists, key = { it.key }) { ArtistTile(it, open, 100.dp) } } }
             if (f.tracks.isNotEmpty()) {
                 item { Text("Songs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
-                itemsIndexed(f.tracks, key = { _, t -> "s" + t.key }) { i, t -> SongRow(player, t, { player.playWithRadio(t) }, go) }
+                itemsIndexed(f.tracks, key = { _, t -> "s" + t.key }) { i, t -> SongRow(player, t, { kept(); player.playWithRadio(t) }, open) }
             }
-            if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, go) } } }
+            if (f.albums.isNotEmpty()) item { Shelf("Albums") { items(f.albums, key = { it.key }) { AlbumTile(player, it, open) } } }
             if (f.tracks.isEmpty() && f.albums.isEmpty() && f.artists.isEmpty()) item(key = "none") { NothingFound(text.trim()) }
         }
     }

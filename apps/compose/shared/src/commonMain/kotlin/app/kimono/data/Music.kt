@@ -319,6 +319,9 @@ class Music(val session: Session) {
             id.startsWith("yt-") -> "yt:" + id.removePrefix("yt-")
             else -> "dz:$id"
         }
+        /** The video in a YouTube or YouTube Music link (watch?v=, youtu.be/, shorts/, embed/, live/), or null for anything else. */
+        fun videoOf(text: String): String? = youTubeLink.find(text.trim())?.groupValues?.get(1)
+        private val youTubeLink = Regex("""^(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|shorts/|embed/|live/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$""", RegexOption.IGNORE_CASE)
         fun clock(seconds: Double): String {
             val total = if (seconds.isFinite() && seconds > 0) seconds.toInt() else 0
             val h = total / 3600; val m = (total / 60) % 60; val s = total % 60

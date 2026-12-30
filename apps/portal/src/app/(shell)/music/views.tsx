@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AppLockup, cx, InkPortraitFrame, Seal, type AppIdentity, BackButton, Carousel, PageHeader, SearchField, SectionHeader } from "@kimono/ui";
 import { useTabTitle } from "@/components/tab-title";
-import { ago, byline, clock, forget, hrefOf, length, musicApi, share, songKeyOf, useMusic, type Album, type FriendListening, type Person, type PlaylistPage, type Track } from "./api";
+import { ago, byline, clock, forget, hrefOf, length, musicApi, share, songKeyOf, useMusic, videoOf, type Album, type FriendListening, type Person, type PlaylistPage, type Track } from "./api";
 import { InkSheet } from "@/components/ink-sheet";
 import { AccessChoice, type Access } from "@/components/share-access";
 import { ImportSheet } from "./import-ui";
@@ -265,9 +265,25 @@ function SentToYou() {
 
 export function SearchView() {
   const q = useSearchParams().get("q")?.trim() ?? "";
-  useTabTitle(q ? `“${q}”` : "Search", "Kimono Music");
+  const p = usePlayer();
+  /* A YouTube link pasted in plays its video at once, as a song; it isn't searched for. */
+  const video = videoOf(q);
+  useTabTitle(video ? "From YouTube" : q ? `“${q}”` : "Search", "Kimono Music");
   /* As you type, the last results stay until the new ones come, rather than blanking for each letter. */
-  const { data, error, retry, stale } = useMusic(q ? `search:${q.toLowerCase()}` : null, () => musicApi.search(q), true);
+  const { data, error, retry, stale } = useMusic(q && !video ? `search:${q.toLowerCase()}` : null, () => musicApi.search(q), true);
+  const linked = useMusic(video ? `track:yt:${video}` : null, () => musicApi.track(`yt:${video}`));
+  const linkedTrack = linked.data?.track ?? null;
+  const played = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkedTrack || played.current === linkedTrack.key) return;
+    played.current = linkedTrack.key;
+    if (p.inParty) p.addToQueue([linkedTrack]); else p.play([linkedTrack], 0, { kind: "search", id: linkedTrack.key, title: "From YouTube" });
+  }, [linkedTrack, p]);
+  if (video) {
+    if (linked.error) return <Problem text="That YouTube link didn't open as a song." onRetry={linked.retry} />;
+    if (!linkedTrack) return <Loading />;
+    return <div className="km-page km-results"><section><SectionHeader title="From YouTube" /><Songs tracks={[linkedTrack]} source={{ kind: "search", id: linkedTrack.key, title: "From YouTube" }} /></section></div>;
+  }
   if (!q) return <div className="km-page"><p className="km-quiet">Find any song, album, artist or genre.</p></div>;
   if (error) return <Problem text={error} onRetry={retry} />;
   if (!data) return <Loading />;
