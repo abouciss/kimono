@@ -122,6 +122,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         scope.launch {
             if (platform.readKept(AUTOPLAY) == "off") autoplay = false
             platform.readKept(PLACES)?.let { kept -> app.kimono.data.attempt { placesJson.decodeFromString<List<app.kimono.data.RecentPlace>>(kept) }.onSuccess { if (places.isEmpty()) places = it } }
+            platform.readKept(SEARCHES)?.let { kept -> app.kimono.data.attempt { placesJson.decodeFromString<List<String>>(kept) }.onSuccess { if (searches.isEmpty()) searches = it } }
             platform.readKept(LOUDNESS)?.let { kept -> app.kimono.data.attempt { placesJson.decodeFromString<Map<String, Double>>(kept) }.onSuccess { kept -> kept.forEach { (k, v) -> if (k !in loudness) loudness[k] = v } } }
         }
     }
@@ -209,6 +210,28 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         places = (listOf(p) + places.filterNot { it.kind == p.kind && it.id == p.id }).take(8)
         val keep = placesJson.encodeToString(places)
         scope.launch { platform.keep(PLACES, keep) }
+    }
+
+    /** What you searched for lately, newest first: search shows them while its field is empty. */
+    var searches by mutableStateOf<List<String>>(emptyList()); private set
+
+    /** Puts [text] at the top of recent searches, once whatever its case, keeping the last ten. */
+    fun searched(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        searches = (listOf(t) + searches.filterNot { it.equals(t, ignoreCase = true) }).take(10)
+        keepSearches()
+    }
+
+    /** Takes one search off the list, or all of them. */
+    fun forgetSearch(text: String?) {
+        searches = if (text == null) emptyList() else searches - text
+        keepSearches()
+    }
+
+    private fun keepSearches() {
+        val keep = searches.takeIf { it.isNotEmpty() }?.let { placesJson.encodeToString(it) }
+        scope.launch { platform.keep(SEARCHES, keep) }
     }
 
     /** The hour where the phone is, for Home's greeting. */
@@ -725,6 +748,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
 
 private const val PLACES = "kimono.music.places"
 private const val AUTOPLAY = "kimono.music.autoplay"
+private const val SEARCHES = "kimono.music.searches"
 private const val LOUDNESS = "kimono.music.loudness"
 
 /** How far to turn a song down for even volume, from its loudness (dB over YouTube's reference): only down, never up, as the web does. */

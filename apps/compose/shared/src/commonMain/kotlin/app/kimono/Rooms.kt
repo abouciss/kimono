@@ -110,7 +110,7 @@ private val notes = RoomApp(app.kimono.data.Notes.APP_ID, "Notes", "#b56d78", "n
 /* Books: Home left of the bloom, your shelf right. Search is on Home, opened over it. */
 private val books = RoomApp(app.kimono.data.Books.APP_ID, "Books", "#5b6b3f", "book", listOf(Room("books", "Home", "home")), listOf(Room("books/shelf", "Shelf", "book")))
 
-/* Music: Home left of the bloom, You right; gilt, as Music sets it itself. Search is in Home's header, opened over it. */
+/* Music: Home left of the bloom, You right; gilt, as Music sets it itself. Search is in Home's header, opened over it, and keeps the bar. */
 private val music = RoomApp(app.kimono.data.Music.APP_ID, "Music", app.kimono.data.Music.GOLD, "music", listOf(Room("music", "Home", "home")), listOf(Room("music/you", "You", "person")))
 
 /* Prayer: Today left of the bloom, the coming Days right. */
@@ -124,7 +124,7 @@ fun appOfRoom(route: String?): RoomApp? = when (route) {
     "vpn", "vpn/people", "vpn/connect" -> vpn
     "notes", "notes/{notebook}", "notes-shared" -> notes
     "books", "books/shelf" -> books
-    "music", "music/you" -> music
+    "music", "music/you", "music/search" -> music
     "prayer", "prayer/days" -> prayer
     else -> null
 }
