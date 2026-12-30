@@ -22,6 +22,13 @@ test('a remaster is the same song, a live take is not', () => {
   assert.equal(likeness(want('Fast Car', 'Tracy Chapman', 297), track('Fast Car', 'Luke Combs', 265)), 0);
 });
 
+test('a song credited to two artists there and one here (or a channel’s name) is the same song', () => {
+  assert.ok(likeness(want('Dog Days Are Over', 'Florence and the Machine', 252), track('Dog Days Are Over', 'Florence + The Machine', 252)) > 0);
+  assert.ok(likeness(want('Peaches', 'MaskedWolfVEVO', 185, true), track('Peaches', 'Masked Wolf', 180)) > 0);
+  assert.ok(likeness(want('Stay', 'Justin Bieber x The Kid LAROI', 142), track('Stay', 'The Kid LAROI', 142)) > 0);
+  assert.equal(likeness(want('Fast Car', 'Tracy Chapman & Someone', 297), track('Fast Car', 'Luke Combs', 297)), 0);
+});
+
 test('a music video can run minutes past its song, never short of it', () => {
   assert.ok(likeness(want('FN8', 'Arcangel', 400, true), track('FN8', 'Arcangel', 210)) > 0);
   assert.equal(likeness(want('FN8', 'Arcangel', 150, true), track('FN8', 'Arcangel', 210)), 0);

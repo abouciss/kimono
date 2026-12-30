@@ -43,6 +43,46 @@ test('a title only has to contain the song’s name, in any script beside it', (
   assert.equal(matchScore(track('Love', 'Kendrick Lamar', 213), song('Lovely', ['Kendrick Lamar'], 213)), 0);
 });
 
+/* One artist on Deezer, two on YouTube (or the other way round): one shared artist is enough, a different song or artist never. */
+const by = (title, artists, duration) => ({ ...track(title, artists[0], duration), artists: artists.map((name, i) => ({ key: `dz:${i}`, name })) });
+test('a song with one artist on one side and two on the other still matches', () => {
+  /* one vs two, either order, either side */
+  assert.ok(matchScore(track('Stay', 'The Kid LAROI', 142), song('STAY', ['Justin Bieber', 'The Kid LAROI'], 142)) > 0);
+  assert.ok(matchScore(by('Stay', ['The Kid LAROI', 'Justin Bieber'], 142), song('STAY', ['Justin Bieber'], 142)) > 0);
+  /* "&", ",", " x ", "and" joining two artists in one credit, on Deezer's side */
+  assert.ok(matchScore(track('Stay', 'Justin Bieber & The Kid LAROI', 142), song('STAY', ['The Kid LAROI'], 142)) > 0);
+  assert.ok(matchScore(track('Peaches', 'Bebe, Masked Wolf', 180), song('Peaches', ['Masked Wolf'], 180)) > 0);
+  assert.ok(matchScore(track('Peaches', 'Bebe x Masked Wolf', 180), song('Peaches', ['Masked Wolf'], 180)) > 0);
+  assert.ok(matchScore(track('Dog Days', 'Florence and the Machine', 250), song('Dog Days', ['Florence + The Machine'], 250)) > 0);
+  /* ... and on YouTube's */
+  assert.ok(matchScore(track('Peaches', 'Masked Wolf', 180), song('Peaches', ['Bebe x Masked Wolf'], 180)) > 0);
+  assert.ok(matchScore(track('Peaches', 'Masked Wolf', 180), song('Peaches', ['Bebe and Masked Wolf'], 180)) > 0);
+  /* a channel's name for the artist */
+  assert.ok(matchScore(track('Peaches', 'Masked Wolf', 180), video('Peaches (Official Video)', ['MaskedWolfVEVO'], 185)) > 0);
+  assert.ok(matchScore(track('Peaches', 'Masked Wolf', 180), song('Peaches', ['Masked Wolf - Topic'], 180)) > 0);
+});
+
+test('feat. and ft. in either title don’t sink a match', () => {
+  assert.equal(plainTitle('Song (featuring Bob)'), 'song');
+  assert.ok(matchScore(track('Stay feat. Justin Bieber', 'The Kid LAROI', 142), song('STAY (feat. Justin Bieber)', ['The Kid LAROI'], 142)) > 0);
+  assert.ok(matchScore(track('Stay ft. Justin Bieber', 'The Kid LAROI', 142), song('STAY', ['The Kid LAROI', 'Justin Bieber'], 142)) > 0);
+  assert.ok(matchScore(track('Stay', 'The Kid LAROI', 142), song('Stay ft. Justin Bieber', ['The Kid LAROI'], 142)) > 0);
+  assert.ok(matchScore(track('Stay (feat. Justin Bieber)', 'The Kid LAROI', 142), song('Stay (featuring Justin Bieber)', ['The Kid LAROI'], 142)) > 0);
+  /* a guest whose name is a version word is not that version... */
+  assert.ok(matchScore(track('Song', 'Alice Cooper', 200), song('Song feat. Live Wire', ['Alice Cooper'], 200)) > 0);
+  /* ...but a live take with a guest still is one */
+  assert.equal(matchScore(track('Song', 'Alice Cooper', 200), song('Song ft. Bob (Live)', ['Alice Cooper', 'Bob'], 200)), 0);
+});
+
+test('another song by the same artists, or the same song by others, still doesn’t match', () => {
+  assert.equal(matchScore(track('Stay', 'The Kid LAROI', 142), song('Without You', ['The Kid LAROI', 'Justin Bieber'], 142)), 0);
+  assert.equal(matchScore(track('Stay', 'The Kid LAROI & Justin Bieber', 142), song('Stay', ['Rihanna', 'Mikky Ekko'], 142)), 0);
+  assert.equal(matchScore(track('Stay', 'The Kid LAROI', 142), song('STAY', ['Aldric Calder'], 142)), 0);
+  /* a part of a name isn't the artist: "Kid" isn't The Kid LAROI */
+  assert.equal(matchScore(track('Stay', 'The Kid LAROI', 142), song('Stay', ['Kid Cudi & Someone'], 142)), 0);
+  assert.equal(matchScore(track('Stay', 'Bebe x Masked Wolf', 142), song('Stay', ['Bebe Rexha'], 142)), 0);
+});
+
 test('LRC lines become seconds, with repeated stamps', () => {
   assert.deepEqual(parseLrc('[00:12.50]Hello\n[01:02.00][02:00.00]Chorus\nno stamp\n[00:00.00]'), [
     { at: 0, line: '' }, { at: 12.5, line: 'Hello' }, { at: 62, line: 'Chorus' }, { at: 120, line: 'Chorus' },

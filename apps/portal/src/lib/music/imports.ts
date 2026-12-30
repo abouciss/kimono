@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createPlaylist, kept, keepTracks, seedRecording } from "./index";
-import { MusicProblem, plainTitle, videoTrack, type Track } from "./model";
+import { MusicProblem, plainTitle, sharesArtist, videoTrack, type Track } from "./model";
 import { pace } from "./pace";
 import { deezerSource as dz } from "./sources";
 import { playlistOf, songOnYouTube } from "./youtube";
@@ -219,7 +219,8 @@ export function likeness(w: Wanted, t: Track): number {
   for (const v of asked) if (!has.has(v)) return 0;
   const theirs = w.artists.map(plainTitle).filter(Boolean);
   const ours = t.artists.map((a) => plainTitle(a.name)).filter(Boolean);
-  const sameArtist = !theirs.length || theirs.some((a) => ours.some((b) => a.includes(b) || b.includes(a)));
+  /* "A & B" there and "A" here (or "AVEVO", "A - Topic"): one shared artist will do. */
+  const sameArtist = !theirs.length || theirs.some((a) => ours.some((b) => a.includes(b) || b.includes(a))) || sharesArtist(w.artists, t.artists.map((a) => a.name));
   if (!sameArtist) return 0;
   const off = w.seconds && t.duration ? Math.abs(w.seconds - t.duration) : 0;
   /* A video only ever runs longer than its song, and an intro can be minutes. */

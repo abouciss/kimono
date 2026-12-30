@@ -82,7 +82,7 @@ export function videoTrack(v: { id: string; title: string; artists: string[]; se
 export function plainTitle(title: string): string {
   return title.toLowerCase()
     .normalize("NFKD").replace(/\p{M}/gu, "")
-    .replace(/\s*[([](feat|ft|with)\.?\s[^)\]]*[)\]]/g, "")
+    .replace(/\s*[([](feat|ft|featuring|with)\.?\s[^)\]]*[)\]]/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
@@ -136,24 +136,57 @@ export type Candidate = { id: string; title: string; artists: string[]; seconds:
 /* Words that make an upload something else than the recording, unless the song itself is one. */
 const otherVersion = /\b(cover(?:ed|s)?|tribute|mashup|medley|parody|live|remix(?:ed)?|slowed|reverb|sped up|nightcore|karaoke|instrumental|acoustic|8d|bass|piano|guitar|lyrics? video|reaction|tutorial|432 ?hz)\b/;
 
+/* A bare " feat. B" / " ft. B" / " featuring B" in a title, up to any bracket after it ("Song ft. B (Live)" stays live). */
+const unfeatured = (title: string) => title.replace(/\s+(?:feat\.?|ft\.?|featuring)\s[^([\])]*/i, " ").trim();
+
+/* What joins two artists in one credit: "A & B", "A, B", "A x B", "A feat. B", "A and B", "A y B". */
+const joiner = /\s*(?:,|&|\+|\/|;|·)\s*|\s+(?:x|×|and|et|y|e|feat\.?|ft\.?|featuring|with|vs\.?)\s+/i;
+
+/**
+ * Each artist named in a credit, plain: "The Kid LAROI & Justin Bieber" is
+ * both of them, "Justin Bieber - Topic" and "JustinBieberVEVO" are him.
+ * The whole credit is kept too ("Florence and the Machine" is one band).
+ */
+export function artistNames(credits: string[]): string[] {
+  const out = new Set<string>();
+  for (const credit of credits) {
+    const name = credit.replace(/\s*-\s*topic$/i, "").replace(/(?:\s*-\s*)?(?:vevo|official)$/i, "").trim();
+    for (const part of [name, ...name.split(joiner)]) {
+      const plain = plainTitle(part);
+      if (plain.length >= 2) out.add(plain);
+    }
+  }
+  return [...out];
+}
+
+/** Whether two credits name the same artist, however each joins its names: "A" and "B & A" do; "Bebe" and "Bebe Rexha" don't. */
+export function sharesArtist(ours: string[], theirs: string[]): boolean {
+  const mine = artistNames(ours), other = new Set(artistNames(theirs));
+  /* "JustinBieberVEVO": a channel's name run together. */
+  const squashed = new Set([...other].map((n) => n.replace(/ /g, "")));
+  return mine.some((n) => other.has(n) || (n.length >= 5 && squashed.has(n.replace(/ /g, ""))));
+}
+
 /* How sure a YouTube Music result is the recording: 0 is no, higher is better. */
 export function matchScore(track: Track, c: Candidate): number {
   const off = Math.abs(c.seconds - track.duration);
   /* A label's "song" is the recording as released; a music video can open with a scene before it. */
   if (track.duration && off > (c.kind === "song" ? 8 : 20)) return 0;
-  /* The song's own name, without "(Radio Edit)", "[feat. …]" or " - Remastered": length tells those apart. */
-  const core = plainTitle(track.title.replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, "")) || plainTitle(track.title);
+  /* The song's own name, without "(Radio Edit)", "[feat. …]", " - Remastered" or a bare "feat. …" after it: length tells those apart. */
+  const core = plainTitle(unfeatured(track.title.replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, ""))) || plainTitle(track.title);
   const want = plainTitle(track.title), got = plainTitle(c.title);
   if (!core || !` ${got} `.includes(` ${core} `)) return 0;
-  const versions = new Set([...got.matchAll(new RegExp(otherVersion, "g"))].map((m) => m[0]));
+  /* A guest's name ("feat. Live Wire") isn't a version of the song. */
+  const versions = new Set([...plainTitle(unfeatured(c.title)).matchAll(new RegExp(otherVersion, "g"))].map((m) => m[0]));
   for (const v of versions) if (!want.includes(v)) return 0;
   const names = track.artists.map((a) => plainTitle(a.name)).filter(Boolean);
   const by = plainTitle(c.artists.join(" "));
   /* "Lyn Inaizumi" on Deezer is "Lyn" on YouTube Music: a name that is the other's first word(s) is the same artist. */
   const theyre = c.artists.map(plainTitle).filter((a) => a.length >= 3);
-  const theirs = names.some((n) => by.includes(n) || theyre.some((a) => ` ${n} `.startsWith(` ${a} `)));
+  /* One artist on one side and two on the other ("A" and "A & B", "A x B", "A, B") still share one. */
+  const theirs = names.some((n) => by.includes(n) || theyre.some((a) => ` ${n} `.startsWith(` ${a} `))) || sharesArtist(track.artists.map((a) => a.name), c.artists);
   /* A video naming the artist only in its title is someone else's upload: kept as a last resort. */
-  if (!theirs && !(c.kind === "video" && names.some((n) => got.includes(n)))) return 0;
+  if (!theirs && !(c.kind === "video" && (names.some((n) => got.includes(n)) || artistNames(track.artists.map((a) => a.name)).some((n) => ` ${got} `.includes(` ${n} `))))) return 0;
   /* The closer the title and length, the better; the artist's own upload, and a song over a video. */
   return (c.kind === "song" ? 10 : 6) + (theirs ? 4 : 0) + (got === want || got === core ? 3 : 0) - off / (c.kind === "song" ? 2 : 4);
 }
