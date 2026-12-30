@@ -99,6 +99,22 @@ export const forget = (prefix: string) => { for (const k of kept.keys()) if (k.s
 export const idOf = (key: string) => key.startsWith("yt:") ? `yt-${key.slice(3)}` : key.replace(/^dz:/, "");
 /** A song's key from its address's id. */
 /** The video in a YouTube or YouTube Music link (watch?v=, youtu.be/, shorts/, embed/, live/), or null for anything else. */
+/**
+ * An artist's radio: mostly them, with someone like them every third song. Their three best
+ * open it and the rest of theirs come shuffled; it ends with theirs, unless they have too few
+ * to fill one, and then more of the others carry it on.
+ */
+export function artistRadio(artist: string, top: Track[], like: Track[]): Track[] {
+  const rest = top.slice(3).map((t) => ({ t, k: Math.random() })).sort((a, b) => a.k - b.k).map((x) => x.t);
+  const own = [...top.slice(0, 3), ...rest].filter((t, i, all) => all.findIndex((o) => o.key === t.key) === i);
+  const others = like.filter((t, i, all) => !t.artists.some((a) => a.key === artist) && !own.some((o) => o.key === t.key) && all.findIndex((o) => o.key === t.key) === i);
+  const out: Track[] = [];
+  let n = 0;
+  own.forEach((t, i) => { out.push(t); if (i % 2 === 1 && n < others.length) out.push(others[n++]); });
+  while (out.length < 20 && n < others.length) out.push(others[n++]);
+  return out;
+}
+
 export const videoOf = (text: string): string | null =>
   /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$/i.exec(text.trim())?.[1] ?? null;
 export const songKeyOf = (id: string) => id.startsWith("yt-") ? `yt:${id.slice(3)}` : `dz:${id}`;

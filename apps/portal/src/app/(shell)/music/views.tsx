@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AppLockup, cx, InkPortraitFrame, Seal, type AppIdentity, BackButton, Carousel, PageHeader, SearchField, SectionHeader } from "@kimono/ui";
 import { useTabTitle } from "@/components/tab-title";
-import { ago, byline, clock, forget, hrefOf, length, musicApi, share, songKeyOf, useMusic, videoOf, type Album, type FriendListening, type Person, type PlaylistPage, type Track } from "./api";
+import { ago, artistRadio, byline, clock, forget, hrefOf, length, musicApi, share, songKeyOf, useMusic, videoOf, type Album, type FriendListening, type Person, type PlaylistPage, type Track } from "./api";
 import { InkSheet } from "@/components/ink-sheet";
 import { AccessChoice, type Access } from "@/components/share-access";
 import { ImportSheet } from "./import-ui";
@@ -356,7 +356,7 @@ export function ArtistView({ id }: { id: string }) {
       art={<InkPortraitFrame seed={key} weight={4}><Cover src={artist.picture} quality="full" round className="km-head-portrait" /></InkPortraitFrame>}
       meta={<>{artist.fans ? `${artist.fans.toLocaleString()} fans` : null}{artist.tags.length ? <span className="km-tags">{artist.tags.slice(0, 4).map((t) => <span key={t} className="km-tag">{t}</span>)}</span> : null}</>}>
       <PlayActions tracks={top} source={source} />
-      <Seal tone="quiet" onClick={() => musicApi.radio(top[0]?.key ?? "", []).then(({ tracks }) => p.play([...top.slice(0, 3), ...tracks], 0, { kind: "radio", id: key, title: `${artist.name} radio` })).catch(() => p.say("No radio for them right now."))} disabled={!top.length}>
+      <Seal tone="quiet" onClick={() => musicApi.radio(top[0]?.key ?? "", []).then(({ tracks }) => p.play(artistRadio(key, top, tracks), 0, { kind: "radio", id: key, title: `${artist.name} radio` })).catch(() => p.say("No radio for them right now."))} disabled={!top.length}>
         <Icon name="radio" />Radio
       </Seal>
       <Seal tone="quiet" className="km-seal-icon" onClick={async () => { const said = await share(hrefOf.artist(key), artist.name); if (said) p.say(said); }}><Icon name="share" />Share</Seal>

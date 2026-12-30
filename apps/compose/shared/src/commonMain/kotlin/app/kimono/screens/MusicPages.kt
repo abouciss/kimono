@@ -107,8 +107,8 @@ fun MusicArtistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> 
 }
 
 /**
- * An artist's "…": their songs played, lined up or put in a playlist, their radio (a few of
- * theirs, then songs like their best one, as on the web), and a link to send.
+ * An artist's "…": their songs played, lined up or put in a playlist, their radio (mostly
+ * theirs, with songs like theirs between, as on the web), and a link to send.
  */
 @Composable
 private fun ArtistMenu(player: MusicPlayer, p: ArtistPage, key: String, scope: kotlinx.coroutines.CoroutineScope, onDismiss: () -> Unit) {
@@ -121,7 +121,7 @@ private fun ArtistMenu(player: MusicPlayer, p: ArtistPage, key: String, scope: k
             onDismiss()
             scope.launch {
                 app.kimono.data.attempt { player.music.radio(p.top.first().key, emptyList()) }
-                    .onSuccess { player.play(p.top.take(3) + it.filter { t -> p.top.take(3).none { o -> o.key == t.key } }, 0, QueueSource("radio", key, "${p.artist.name} radio"), shuffled = false) }
+                    .onSuccess { player.play(Music.artistRadio(key, p.top, it), 0, QueueSource("radio", key, "${p.artist.name} radio"), shuffled = false) }
                     .onFailure { player.say("No radio for them right now.") }
             }
         }, icon = "spark")

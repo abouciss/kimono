@@ -325,6 +325,20 @@ class Music(val session: Session) {
         }
         /** The video in a YouTube or YouTube Music link (watch?v=, youtu.be/, shorts/, embed/, live/), or null for anything else. */
         fun videoOf(text: String): String? = youTubeLink.find(text.trim())?.groupValues?.get(1)
+
+        /**
+         * An artist's radio: mostly them, with someone like them every third song. Their three best
+         * open it and the rest of theirs come shuffled; it ends with theirs, unless they have too few
+         * to fill one, and then more of the others carry it on.
+         */
+        fun artistRadio(artist: String, top: List<Track>, like: List<Track>): List<Track> {
+            val own = (top.take(3) + top.drop(3).shuffled()).distinctBy { it.key }
+            val others = like.filter { t -> t.artists.none { it.key == artist } && own.none { it.key == t.key } }.distinctBy { it.key }.iterator()
+            val out = mutableListOf<Track>()
+            own.forEachIndexed { i, t -> out += t; if (i % 2 == 1 && others.hasNext()) out += others.next() }
+            while (out.size < 20 && others.hasNext()) out += others.next()
+            return out
+        }
         private val youTubeLink = Regex("""^(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|shorts/|embed/|live/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$""", RegexOption.IGNORE_CASE)
         fun clock(seconds: Double): String {
             val total = if (seconds.isFinite() && seconds > 0) seconds.toInt() else 0
