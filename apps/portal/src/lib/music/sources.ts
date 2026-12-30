@@ -98,7 +98,7 @@ export const deezerSource = {
   async album(id: string) { const a = await deezer(`/album/${id}`); return a ? albumOf(a) : null; },
   async artist(id: string) {
     const [a, top, albums, related] = await Promise.all([
-      deezer(`/artist/${id}`), deezer(`/artist/${id}/top?limit=10`), deezer(`/artist/${id}/albums?limit=50`), deezer(`/artist/${id}/related?limit=12`),
+      deezer(`/artist/${id}`), deezer(`/artist/${id}/top?limit=50`), deezer(`/artist/${id}/albums?limit=50`), deezer(`/artist/${id}/related?limit=12`),
     ]);
     const artist = a ? artistOf(a) : null;
     if (!artist) return null;

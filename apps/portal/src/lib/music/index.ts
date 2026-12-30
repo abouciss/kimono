@@ -261,8 +261,9 @@ export async function getAlbum(key: string): Promise<Album | null> {
   return a;
 }
 
+/* Kept as "artist-50": the older "artist" pages held only ten of an artist's top songs, and now there are fifty. */
 export async function getArtist(config: MusicConfig, key: string) {
-  const page = await kept("artist", key, 7 * DAY, () => dz.artist(idOf(key)));
+  const page = await kept("artist-50", key, 7 * DAY, () => dz.artist(idOf(key)));
   if (!page) return null;
   keepTracks(page.top);
   const tags = await artistTags(config, page.artist.key, page.artist.name).catch(() => []);
@@ -276,7 +277,7 @@ export async function artistTags(config: MusicConfig, key: string, name: string)
       const t = await lastfm(config.lastfmKey).artistTags(name);
       if (t.length) return t;
     }
-    const page = await kept("artist", key, 7 * DAY, () => dz.artist(idOf(key)));
+    const page = await kept("artist-50", key, 7 * DAY, () => dz.artist(idOf(key)));
     const counts = new Map<string, number>();
     for (const a of (page?.albums ?? []).slice(0, 6)) {
       const album = await getAlbum(a.key).catch(() => null);
@@ -305,6 +306,12 @@ export async function chart(genre = 0) {
 
 /* ── Playing ───────────────────────────────────────────────────────────── */
 
+/**
+ * When the matcher last learned to accept songs it used to turn down (joint credits like "A & B" against "A",
+ * a bare "feat." in a title): a miss from before then is looked for again at once rather than after its wait.
+ */
+const MATCHER_CHANGED = Date.UTC(2026, 11, 29);
+
 /** The YouTube recording of a track: found once, kept; a miss is tried again after a day, a week, then a month. */
 export async function recordingOf(key: string): Promise<string> {
   const db = musicDb();
@@ -317,7 +324,7 @@ export async function recordingOf(key: string): Promise<string> {
   const row = db.prepare("SELECT video, tries, checked_at FROM recordings WHERE track = ?").get(key) as { video: string | null; tries: number; checked_at: number } | undefined;
   if (row?.video) return row.video;
   const wait = !row ? 0 : row.tries <= 1 ? DAY : row.tries === 2 ? 7 * DAY : 30 * DAY;
-  if (row && Date.now() - row.checked_at < wait) throw new MusicProblem("Music couldn't find a recording of this song.", 404);
+  if (row && row.checked_at >= MATCHER_CHANGED && Date.now() - row.checked_at < wait) throw new MusicProblem("Music couldn't find a recording of this song.", 404);
   const track = await getTrack(key);
   if (!track) throw new MusicProblem("No such song.", 404);
   const video = await findRecording(track);
@@ -840,7 +847,7 @@ async function inTurn<T, R>(list: T[], each: (x: T) => Promise<R>, at = 4): Prom
   return out;
 }
 
-const artistPage = (key: string) => kept("artist", key, 7 * DAY, () => dz.artist(idOf(key))).catch(() => null);
+const artistPage = (key: string) => kept("artist-50", key, 7 * DAY, () => dz.artist(idOf(key))).catch(() => null);
 
 /**
  * New to you: artists Deezer puts beside the ones you play that you've never
@@ -881,7 +888,7 @@ export async function radio(config: MusicConfig, username: string, seed: string,
   if (out.length < 15 && first) {
     const near = (await artistPage(first))?.related.slice(0, 8) ?? [];
     const tops = await inTurn(near, (a) => artistPage(a.key));
-    out = spread(mixed([...out, ...drawn(tops.flatMap((p) => drawn(p?.top ?? []).slice(0, 3)))], username, disliked, new Set([seed, ...skip])), 2);
+    out = spread(mixed([...out, ...drawn(tops.flatMap((p) => drawn((p?.top ?? []).slice(0, 10)).slice(0, 3)))], username, disliked, new Set([seed, ...skip])), 2);
   }
   return out.slice(0, 25);
 }

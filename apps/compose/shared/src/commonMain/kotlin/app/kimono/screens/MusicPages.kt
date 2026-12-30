@@ -74,6 +74,11 @@ private fun <T> loaded(key: Any, known: T?, load: suspend () -> T): Triple<T?, S
 fun MusicArtistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> Unit) {
     val key = Music.keyOf(id)
     val (page, problem, retry) = loaded(key, player.music.known<ArtistPage>("artist?key=dz%3A$id")) { player.music.artist(key) }
+    /* Five of their songs to start with, like the web, and the rest a tap away. */
+    var all by remember(key) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    /* The screen's, not the menu's: the menu closes as its radio starts loading. */
+    val scope = rememberCoroutineScope()
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { KimonoTopBar("", onBack = back) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 24.dp)) {
             val p = page
@@ -83,15 +88,44 @@ fun MusicArtistScreen(player: MusicPlayer, id: String, go: MusicGo, back: () -> 
                 Head({ Cover(p.artist.picture, 200.dp, round = true) }, p.artist.tags.take(3).joinToString(" · ").ifBlank { "Artist" }, p.artist.name,
                     if (p.artist.fans > 0) "${app.kimono.data.Books.count(p.artist.fans.toInt())} fans" else "") { RateMarks(player, "artist", key, modifier = Modifier.padding(top = 4.dp)) }
             }
-            item { PlayAll(player, p.top, QueueSource("artist", key, p.artist.name), Modifier.padding(vertical = 12.dp)) }
-            item { Text("Popular", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-            itemsIndexed(p.top.take(10), key = { _, t -> "t" + t.key }) { i, t -> SongRow(player, t, { player.pick(p.top, i, QueueSource("artist", key, p.artist.name)) }, go, number = i + 1) }
+            item {
+                PlayAll(player, p.top, QueueSource("artist", key, p.artist.name), Modifier.padding(vertical = 12.dp)) {
+                    IconButton(onClick = { menu = true }) { Icon(kimonoIcon("more"), "More") }
+                }
+            }
+            if (p.top.isNotEmpty()) item { Text("Popular", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+            itemsIndexed(if (all) p.top else p.top.take(5), key = { _, t -> "t" + t.key }) { i, t -> SongRow(player, t, { player.pick(p.top, i, QueueSource("artist", key, p.artist.name)) }, go, number = i + 1) }
+            if (p.top.size > 5) item { Box(Modifier.padding(horizontal = 8.dp)) { TextButtonSmall(if (all) "Show less" else "Show more") { all = !all } } }
             val albums = p.albums.filter { it.kind == "album" || it.kind == "compile" }
             val singles = p.albums.filter { it.kind == "single" || it.kind == "ep" }
             if (albums.isNotEmpty()) item { Shelf("Albums") { items(albums, key = { it.key }) { AlbumTile(player, it, go) } } }
             if (singles.isNotEmpty()) item { Shelf("Singles and EPs") { items(singles, key = { it.key }) { AlbumTile(player, it, go, 128.dp) } } }
             if (p.related.isNotEmpty()) item { Shelf("Fans also like") { items(p.related, key = { it.key }) { ArtistTile(it, go, 104.dp) } } }
         }
+    }
+    if (menu) page?.let { ArtistMenu(player, it, key, scope) { menu = false } }
+}
+
+/**
+ * An artist's "…": their songs played, lined up or put in a playlist, their radio (a few of
+ * theirs, then songs like their best one, as on the web), and a link to send.
+ */
+@Composable
+private fun ArtistMenu(player: MusicPlayer, p: ArtistPage, key: String, scope: kotlinx.coroutines.CoroutineScope, onDismiss: () -> Unit) {
+    CollectionMenu(
+        player, p.artist.name, "Artist", { Cover(p.artist.picture, 56.dp, round = true) }, "artist:$key",
+        p.top, { p.top }, QueueSource("artist", key, p.artist.name), onDismiss,
+    ) {
+        /* Listening together, the party holds the queue, so there's no radio to start. */
+        if (player.party == null && p.top.isNotEmpty()) InkMenuItem("Radio", {
+            onDismiss()
+            scope.launch {
+                app.kimono.data.attempt { player.music.radio(p.top.first().key, emptyList()) }
+                    .onSuccess { player.play(p.top.take(3) + it.filter { t -> p.top.take(3).none { o -> o.key == t.key } }, 0, QueueSource("radio", key, "${p.artist.name} radio"), shuffled = false) }
+                    .onFailure { player.say("No radio for them right now.") }
+            }
+        }, icon = "spark")
+        InkMenuItem("Share", { onDismiss(); player.share("/music/artist/${Music.idOf(key)}") }, icon = "share")
     }
 }
 
