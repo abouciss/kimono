@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
 private fun MusicHead(title: String, back: (() -> Unit)? = null, me: app.kimono.data.AccountProfile? = null, openYou: (() -> Unit)? = null) {
     app.kimono.ui.AppHead(title, mark = { app.kimono.AppMark(app.kimono.data.Music.APP_ID) }, Modifier.statusBarsPadding(), onBack = back) {
         /* You (your playlists, likes, downloads and history) is your face at the top of Home, as Apple Music has it; Search is in the bar. */
-        if (openYou != null) IconButton(onClick = openYou) { app.kimono.ui.Portrait(me?.picture, me?.name, me?.username, 32.dp) }
+        if (openYou != null) IconButton(onClick = openYou, modifier = Modifier.size(48.dp)) { app.kimono.ui.Portrait(me?.picture, me?.name, me?.username, 40.dp) }
     }
 }
 
