@@ -34,7 +34,8 @@ export const musicApi = {
   me: () => call<Me>("me"),
   friends: () => call<{ friends: FriendListening[] }>("friends"),
   status: (key: string) => call<SongStatus>(`status?key=${q(key)}`),
-  search: (text: string) => call<Results & { genre: GenreFound | null }>(`search?q=${q(text)}`),
+  /** [quick]: Deezer's answer alone, while YouTube's songs and the genre come; `complete` false says to ask again in full (a server from before quick answers leaves it out). */
+  search: (text: string, quick = false) => call<Results & { genre: GenreFound | null; complete?: boolean }>(`search?q=${q(text)}${quick ? "&quick=1" : ""}`),
   album: (key: string) => call<{ album: Album; rating: Rating | null }>(`album?key=${q(key)}`),
   artist: (key: string) => call<ArtistPage>(`artist?key=${q(key)}`),
   genre: (id: number) => call<Results & { genre: Genre }>(`genre?id=${id}`),
@@ -98,7 +99,10 @@ export const forget = (prefix: string) => { for (const k of kept.keys()) if (k.s
 /* Addresses: Deezer's numbers in the path, so /music/artist/27 is Daft Punk; a YouTube song is yt-<video>. */
 export const idOf = (key: string) => key.startsWith("yt:") ? `yt-${key.slice(3)}` : key.replace(/^dz:/, "");
 /** A song's key from its address's id. */
+export const songKeyOf = (id: string) => id.startsWith("yt-") ? `yt:${id.slice(3)}` : `dz:${id}`;
 /** The video in a YouTube or YouTube Music link (watch?v=, youtu.be/, shorts/, embed/, live/), or null for anything else. */
+export const videoOf = (text: string): string | null =>
+  /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$/i.exec(text.trim())?.[1] ?? null;
 /**
  * An artist's radio: mostly them, with someone like them every third song. Their three best
  * open it and the rest of theirs come shuffled; it ends with theirs, unless they have too few
@@ -115,9 +119,6 @@ export function artistRadio(artist: string, top: Track[], like: Track[]): Track[
   return out;
 }
 
-export const videoOf = (text: string): string | null =>
-  /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$/i.exec(text.trim())?.[1] ?? null;
-export const songKeyOf = (id: string) => id.startsWith("yt-") ? `yt:${id.slice(3)}` : `dz:${id}`;
 export const hrefOf = {
   artist: (key: string) => `/music/artist/${idOf(key)}`,
   album: (key: string) => `/music/album/${idOf(key)}`,

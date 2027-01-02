@@ -184,23 +184,28 @@ async function genreSearch(config: MusicConfig, text: string): Promise<(GenreFou
   return { tag: key, title: titled(info.name), tracks, artists: artists.filter((a): a is Artist => Boolean(a)), reach: info.reach };
 }
 
-export async function search(q: string, config?: MusicConfig) {
+/**
+ * [quick]: Deezer's answer alone, as soon as it comes, for the results to show while you type.
+ * YouTube's and a genre's are started (and kept) but only put in if they're already known;
+ * `complete` says whether they were, so the app asks again, in full, only when they weren't.
+ */
+export async function search(q: string, config?: MusicConfig, quick = false) {
   const text = q.trim().slice(0, 200);
-  if (!text) return { tracks: [], albums: [], artists: [], genre: null };
+  if (!text) return { tracks: [], albums: [], artists: [], genre: null, complete: true };
   const key = text.toLowerCase();
-  const [found, yt, genre] = await Promise.all([
+  /* Either waits so long and no longer: a slow answer is left out, and kept for the next search. */
+  const late = Symbol("late");
+  const within = <T,>(job: Promise<T>, ms: number) => Promise.race([job, new Promise<typeof late>((done) => setTimeout(() => done(late), ms))]);
+  const [found, ytAnswer, genreAnswer] = await Promise.all([
     kept(`search`, key, DAY, () => dz.search(text)),
-    /* YouTube is the extra, never the wait: a slow answer is left out. */
-    Promise.race([
-      kept<{ songs: Track[]; videos: Track[] }>("yt-search-3", key, DAY, () => searchYouTube(text)).catch(() => null),
-      new Promise<null>((done) => setTimeout(() => done(null), 6000)),
-    ]),
-    /* The same for a genre's songs: the first time can take a while, and the search doesn't wait on it past eight seconds (it's kept for next time). */
-    config ? Promise.race([
-      genreSearch(config, text).catch(() => null),
-      new Promise<null>((done) => setTimeout(() => done(null), 8000)),
-    ]) : null,
+    /* YouTube is the extra, never the wait. */
+    within(kept<{ songs: Track[]; videos: Track[] }>("yt-search-3", key, DAY, () => searchYouTube(text)).catch(() => null), quick ? 120 : 6000),
+    /* The same for a genre's songs: the first time can take a while. */
+    config ? within(genreSearch(config, text).catch(() => null), quick ? 120 : 8000) : null,
   ]);
+  const yt = ytAnswer === late ? null : ytAnswer;
+  const genre = genreAnswer === late ? null : genreAnswer;
+  const complete = ytAnswer !== late && genreAnswer !== late;
   const out = found ?? { tracks: [], albums: [], artists: [] };
   /* The same song whichever way round a video names it ("3rd Coast - Jealousy", "Jealousy - 3rd Coast"). */
   const same = (t: Track) => [plainTitle(t.title.replace(/\s*[([][^)\]]*[)\]]/g, "")), plainTitle(t.artists[0]?.name ?? "")].sort().join("|");
@@ -235,7 +240,7 @@ export async function search(q: string, config?: MusicConfig) {
   /* A name that's an artist and a small tag ("taylor") is the artist. */
   const artistNamed = out.artists.some((a) => a.name.toLowerCase() === key);
   const g = genre && !(artistNamed && genre.reach < 5000) ? { tag: genre.tag, title: genre.title, tracks: genre.tracks, artists: genre.artists } : null;
-  return { ...out, tracks, genre: g };
+  return { ...out, tracks, genre: g, complete };
 }
 
 export async function getTrack(key: string): Promise<Track | null> {

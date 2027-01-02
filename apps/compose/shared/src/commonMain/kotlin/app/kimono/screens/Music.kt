@@ -444,11 +444,20 @@ fun MusicSearchScreen(player: MusicPlayer, go: MusicGo) {
             } finally { busy = false }
             return@LaunchedEffect
         }
-        delay(300)
+        /* Searched before (typed back to it): shown at once. */
+        player.music.searchKept(text)?.let { found = it; problem = null; busy = false; return@LaunchedEffect }
+        delay(200)
         busy = true
-        /* Typed on before it answered, this search is cancelled and the newer one carries on: only a real failure says so. */
+        /*
+         * Deezer's answer first, as soon as it comes, then the whole one with YouTube's songs and the
+         * genre, which can take seconds: the results show while those are still on their way.
+         * Typed on before it answered, this search is cancelled and the newer one carries on: only a real failure says so.
+         */
         try {
-            app.kimono.data.attempt { player.music.search(text) }.onSuccess { found = it; problem = null }.onFailure {
+            val quick = app.kimono.data.attempt { player.music.search(text, quick = true) }
+            quick.onSuccess { found = it; problem = null }
+            if (quick.getOrNull()?.complete != true) app.kimono.data.attempt { player.music.search(text) }.onSuccess { found = it; problem = null }.onFailure {
+                if (quick.isSuccess) return@onFailure
                 problem = if (it.message == app.kimono.data.OFFLINE) "No connection, so search can't reach Kimono. Your downloaded songs still play." else "Search didn't work this time. Try again in a moment."
             }
         } finally { busy = false }

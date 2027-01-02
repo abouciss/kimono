@@ -271,8 +271,19 @@ export function SearchView() {
   /* A YouTube link pasted in plays its video at once, as a song; it isn't searched for. */
   const video = videoOf(q);
   useTabTitle(video ? "From YouTube" : q ? `“${q}”` : "Search", "Kimono Music");
-  /* As you type, the last results stay until the new ones come, rather than blanking for each letter. */
-  const { data, error, retry, stale } = useMusic(q && !video ? `search:${q.toLowerCase()}` : null, () => musicApi.search(q), true);
+  /*
+   * As you type, the last results stay until the new ones come, rather than blanking for each letter.
+   * Deezer's answer shows first, as soon as it comes; YouTube's songs and the genre, which can take
+   * seconds, follow in the whole answer, asked for only when the quick one says they're missing.
+   */
+  const quick = useMusic(q && !video ? `search:${q.toLowerCase()}` : null, () => musicApi.search(q, true), true);
+  const whole = useMusic(quick.data && !quick.stale && quick.data.complete === false ? `search-all:${q.toLowerCase()}` : null, () => musicApi.search(q), true);
+  /* The whole answer takes the quick one's place, so typing on (or back to it) starts from it. */
+  const { replace } = quick;
+  const full = whole.data && !whole.stale ? whole.data : null;
+  useEffect(() => { if (full) replace(full); }, [full, replace]);
+  const { error, retry, stale } = quick;
+  const data = full ?? quick.data;
   const linked = useMusic(video ? `track:yt:${video}` : null, () => musicApi.track(`yt:${video}`));
   const linkedTrack = linked.data?.track ?? null;
   const played = useRef<string | null>(null);

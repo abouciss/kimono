@@ -92,7 +92,8 @@ data class PlaylistPage(
     val edits get() = who == "owner" || (who == "member" && canEdit)
     val joined get() = members.filter { it.joined }
 }
-@Serializable data class SearchResults(val tracks: List<Track> = emptyList(), val albums: List<Album> = emptyList(), val artists: List<Artist> = emptyList(), val genre: GenreFound? = null)
+/** [complete] false: a quick answer, Deezer's alone, with YouTube's songs and the genre still to come (a server from before quick answers always says true). */
+@Serializable data class SearchResults(val tracks: List<Track> = emptyList(), val albums: List<Album> = emptyList(), val artists: List<Artist> = emptyList(), val genre: GenreFound? = null, val complete: Boolean = true)
 /** A genre a search named ("city pop", "90s"): its songs, two an artist, and its artists. */
 @Serializable data class GenreFound(val tag: String, val title: String, val tracks: List<Track> = emptyList(), val artists: List<Artist> = emptyList())
 /** Where a song is on its way to playing; [loudness] is YouTube's measure of it in dB over its reference, once known (for even volume). */
@@ -169,7 +170,24 @@ class Music(val session: Session) {
     suspend fun home(): MusicHome = get("home")
     suspend fun me(): MusicMe = get("me")
     suspend fun friends(): List<FriendListening> = get<FriendsAnswer>("friends").friends
-    suspend fun search(text: String): SearchResults = json.decodeFromString(session.call("$BASE/search?q=${q(text.trim())}"))
+    /**
+     * [quick]: as soon as Deezer answers, leaving out what YouTube and genres haven't answered yet, so
+     * results show while you type. Whole answers are kept a while, so going back to a search is instant.
+     */
+    suspend fun search(text: String, quick: Boolean = false): SearchResults {
+        val key = text.trim().lowercase()
+        searchesKept[key]?.let { return it }
+        val found = json.decodeFromString<SearchResults>(session.call("$BASE/search?q=${q(text.trim())}${if (quick) "&quick=1" else ""}"))
+        if (found.complete) {
+            searchesKept.remove(key)
+            searchesKept[key] = found
+            if (searchesKept.size > 40) searchesKept.remove(searchesKept.keys.first())
+        }
+        return found
+    }
+    /** The whole answer to [text], if it's kept: shown at once, with no wait. */
+    fun searchKept(text: String): SearchResults? = searchesKept[text.trim().lowercase()]
+    private val searchesKept = LinkedHashMap<String, SearchResults>()
     suspend fun artist(key: String): ArtistPage = get("artist?key=${q(key)}")
     suspend fun album(key: String): AlbumPage = get("album?key=${q(key)}")
     suspend fun track(key: String): TrackPage = get("track?key=${q(key)}")
