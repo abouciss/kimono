@@ -2,7 +2,7 @@
 
 import { Crossing } from "@/components/crossing";
 import { InkSheet } from "@/components/ink-sheet";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { cx, InkWave, Seal } from "@kimono/ui";
 import { byline, clock, hrefOf, musicApi, share, type Lyrics } from "./api";
@@ -360,6 +360,16 @@ function QueueList() {
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const next = p.tracks.slice(p.index + 1).map((t, k) => ({ t, at: p.index + 1 + k }));
+  /*
+   * Folders, as Apple Music: the songs you queued (Playing Next) apart from the rest of where
+   * you're playing from. Each run of one or the other gets its heading; in a party, one list.
+   */
+  const runs: { yours: boolean; items: typeof next }[] = [];
+  for (const x of next) {
+    const yours = !p.inParty && Boolean(p.mine[x.at]);
+    const last = runs[runs.length - 1];
+    if (last && last.yours === yours) last.items.push(x); else runs.push({ yours, items: [x] });
+  }
   const repeatLabel = p.repeat === "one" ? "Repeat this song" : p.repeat === "all" ? "Repeat all" : "Repeat";
   return <div className="km-queue-body">
     <div className="km-queue-order">
@@ -374,13 +384,14 @@ function QueueList() {
         {p.playing ? <Bars /> : null}
       </div>
     </> : null}
-    <div className="km-queue-next">
-      <h3 className="k-label km-queue-label">{p.source ? `Next from ${p.source.title}` : "Next"}</h3>
-      {/* Everything after this song, gone at once (on your own: a party's queue is everyone's). */}
-      {next.length && !p.inParty ? <button type="button" className="k-see-all" onClick={p.clearQueue}>Clear</button> : null}
-    </div>
-    {next.length ? <ol className="km-queue-list">
-      {next.map(({ t, at }) => <li key={`${t.key}-${at}`} className={cx("km-qrow", drag === at && "km-dragging", over === at && drag !== null && drag !== at && "km-over")}
+    {next.length ? runs.map((run) => <Fragment key={run.items[0].at}>
+      <div className="km-queue-next">
+        <h3 className="k-label km-queue-label">{p.inParty ? (p.source ? `Next from ${p.source.title}` : "Next") : run.yours ? "Playing Next" : p.source ? `From ${p.source.title}` : "Up next"}</h3>
+        {/* Each folder clears on its own (on your own: a party's queue is everyone's). */}
+        {!p.inParty ? <button type="button" className="k-see-all" onClick={() => p.clearQueue(run.yours ? "mine" : "rest")}>Clear</button> : null}
+      </div>
+      <ol className="km-queue-list">
+      {run.items.map(({ t, at }) => <li key={`${t.key}-${at}`} className={cx("km-qrow", drag === at && "km-dragging", over === at && drag !== null && drag !== at && "km-over")}
         draggable onDragStart={(e) => { setDrag(at); e.dataTransfer.effectAllowed = "move"; }}
         onDragOver={(e) => { e.preventDefault(); setOver(at); }}
         onDrop={(e) => { e.preventDefault(); if (drag !== null) p.move(drag, at); setDrag(null); setOver(null); }}
@@ -392,7 +403,11 @@ function QueueList() {
         </button>
         <button type="button" className="km-iconbtn km-small" aria-label={`Take ${t.title} out of the queue`} title="Take out of the queue" onClick={() => p.remove(at)}><Icon name="close" /></button>
       </li>)}
-    </ol> : <p className="km-queue-empty">When this ends, songs like it play on.</p>}
+      </ol>
+    </Fragment>) : <>
+      <div className="km-queue-next"><h3 className="k-label km-queue-label">{p.source ? `Next from ${p.source.title}` : "Next"}</h3></div>
+      <p className="km-queue-empty">When this ends, songs like it play on.</p>
+    </>}
   </div>;
 }
 

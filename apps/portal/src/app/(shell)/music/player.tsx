@@ -23,6 +23,11 @@ type Player = {
   /** A song being got for the first time: how far along, for the bar. Null once it plays. */
   arriving: SongStatus | null;
   tracks: Track[];
+  /**
+   * For each of [tracks], whether you queued it yourself (Play next, Add to queue): those play
+   * before the rest of where you're playing from, as Apple Music's Playing Next. Empty in a party.
+   */
+  mine: boolean[];
   index: number;
   current: Track | null;
   source: Source;
@@ -49,8 +54,11 @@ type Player = {
    */
   pick(tracks: Track[], index: number, source: Source): void;
   remove(index: number): void;
-  /** Empties what's after the song playing. Not in a listen party, whose queue is everyone's. */
-  clearQueue(): void;
+  /**
+   * Empties what's after the song playing: all of it, or only the songs you queued ("mine") or
+   * only the rest ("rest"). Not in a listen party, whose queue is everyone's.
+   */
+  clearQueue(part?: "mine" | "rest"): void;
   move(from: number, to: number): void;
   setShuffle(on: boolean): void;
   cycleRepeat(): void;
@@ -135,6 +143,7 @@ const streamOf = (t: Track) => `/api/v1/music/stream?key=${encodeURIComponent(t.
 export function MusicProvider({ you, children }: { you: Person; children: ReactNode }) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [mine, setMine] = useState<boolean[]>([]);
   const [index, setIndex] = useState(0);
   const [source, setSource] = useState<Source>(null);
   const [playing, setPlaying] = useState(false);
@@ -160,12 +169,17 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
   /* Where to start once the song loads: a resumed place, or a seek before it loaded. */
   const startAt = useRef(0);
   const failures = useRef(0);
-  const live = useRef({ tracks, index, repeat, shuffle, source });
+  const live = useRef({ tracks, mine, index, repeat, shuffle, source });
   /* A listen party, while you're in one: it holds the queue (see setRemote). */
   const remoteRef = useRef<Remote | null>(null);
   /* A party has the audio (from joining, a moment before its queue arrives): nothing here touches it. */
   const lent = useRef(false);
-  useLayoutEffect(() => { live.current = { tracks, index, repeat, shuffle, source }; });
+  useLayoutEffect(() => { live.current = { tracks, mine, index, repeat, shuffle, source }; });
+  /* The songs and which of them you queued change together, always: at once in live too, for a second change before the next render. */
+  const setQueue = useCallback((list: Track[], flags: boolean[] = list.map(() => false)) => {
+    setTracks(list); setMine(flags);
+    live.current.tracks = list; live.current.mine = flags;
+  }, []);
   const current = tracks[index] ?? null;
 
   const say = useCallback((text: string) => setToast({ text, at: Date.now() }), []);
@@ -216,12 +230,12 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
       const { tracks: more } = await musicApi.radio(last.key, list.map((t) => t.key));
       if (!more.length) { audio.current?.pause(); return; }
       const grown = [...list, ...more];
-      setTracks(grown);
+      setQueue(grown, [...live.current.mine, ...more.map(() => false)]);
       setSource({ kind: "radio", id: last.key, title: `Like ${last.title}` });
       setIndex(i + 1);
       load(grown, i + 1, true);
     } catch { audio.current?.pause(); say("Nothing more to play right now."); }
-  }, [load, say]);
+  }, [load, say, setQueue]);
 
   useEffect(() => {
     const el = getAudio();
@@ -285,13 +299,13 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
     musicApi.queue().then(({ queue }) => {
       restored.current = true;
       if (!queue?.tracks.length || live.current.tracks.length || lent.current) return;
-      setTracks(queue.tracks); setIndex(queue.index); setSource(queue.source); setShuffleState(queue.shuffle); setRepeat(queue.repeat);
+      setQueue(queue.tracks); setIndex(queue.index); setSource(queue.source); setShuffleState(queue.shuffle); setRepeat(queue.repeat);
       /* Ready to carry on, but it doesn't start by itself. */
       const el = audio.current;
       if (el && queue.tracks[queue.index]) { startAt.current = queue.position; el.preload = "metadata"; el.src = streamOf(queue.tracks[queue.index]); heard.current = { key: queue.tracks[queue.index].key, seconds: 0, last: queue.position }; }
     }).catch(() => { restored.current = true; });
     musicApi.ratings().then(({ ratings }) => setRated(new Map(ratings.map((r) => [`${r.kind}:${r.key}`, r.rating])))).catch(() => null);
-  }, []);
+  }, [setQueue]);
 
   const save = useCallback(() => {
     if (!restored.current || remoteRef.current) return;
@@ -329,9 +343,9 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
       for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
       order = [list[start], ...rest]; at = 0;
     }
-    setTracks(order); setIndex(at); setSource(src);
+    setQueue(order); setIndex(at); setSource(src);
     load(order, at, true);
-  }, [load]);
+  }, [load, setQueue]);
 
   /* These four are also the keyboard's, the headphones' and the lock screen's: in a party they act on it too. */
   const toggle = useCallback(() => {
@@ -363,73 +377,104 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
     heard.current.last = el.currentTime;
   }, []);
 
-  const jump = useCallback((i: number) => { setIndex(i); load(live.current.tracks, i, true); }, [load]);
+  /* Past songs you queued, as Apple Music: they aren't skipped, they stay next, after the one you jumped to. */
+  const jump = useCallback((to: number) => {
+    const { tracks: list, mine: flags, index: i } = live.current;
+    const skipped = list.map((_, k) => k).filter((k) => k > i && k < to && flags[k]);
+    if (!skipped.length) { setIndex(to); load(list, to, true); return; }
+    const keep = list.map((_, k) => k).filter((k) => !skipped.includes(k));
+    const at = keep.indexOf(to);
+    const order = [...keep.slice(0, at + 1), ...skipped, ...keep.slice(at + 1)];
+    const out = order.map((k) => list[k]);
+    setQueue(out, order.map((k) => flags[k] ?? false)); setIndex(at); load(out, at, true);
+  }, [load, setQueue]);
+
+  /* Songs you queue go in at [at], marked yours. */
+  const putIn = useCallback((more: Track[], at: number) => {
+    const { tracks: list, mine: flags } = live.current;
+    setQueue([...list.slice(0, at), ...more, ...list.slice(at)], [...flags.slice(0, at), ...more.map(() => true), ...flags.slice(at)]);
+  }, [setQueue]);
 
   const playNext = useCallback((more: Track[]) => {
     const { tracks: list, index: i } = live.current;
     if (!list.length) { play(more); return; }
-    setTracks([...list.slice(0, i + 1), ...more, ...list.slice(i + 1)]);
+    putIn(more, i + 1);
     say(more.length === 1 ? `“${more[0].title}” plays next` : `${more.length} songs play next`);
-  }, [play, say]);
+  }, [play, say, putIn]);
 
+  /* After the songs you queued before, not after all of where you're playing from: yours come first. */
   const addToQueue = useCallback((more: Track[]) => {
-    const { tracks: list } = live.current;
+    const { tracks: list, mine: flags, index: i } = live.current;
     if (!list.length) { play(more); return; }
-    setTracks([...list, ...more]);
+    let at = i + 1;
+    flags.forEach((f, k) => { if (f && k > i) at = k + 1; });
+    putIn(more, at);
     say(more.length === 1 ? `“${more[0].title}” added to the queue` : `${more.length} songs added to the queue`);
-  }, [play, say]);
+  }, [play, say, putIn]);
 
   /* On your own: the song goes in after what's playing, and starts. */
   const playNowAlone = useCallback((more: Track[]) => {
     const { tracks: list, index: i } = live.current;
     if (!list.length) { play(more); return; }
-    const queue = [...list.slice(0, i + 1), ...more, ...list.slice(i + 1)];
-    setTracks(queue); setIndex(i + 1); load(queue, i + 1, true);
-  }, [play, load]);
+    putIn(more, i + 1);
+    setIndex(i + 1); load(live.current.tracks, i + 1, true);
+  }, [play, load, putIn]);
 
   const remove = useCallback((at: number) => {
-    const { tracks: list, index: i } = live.current;
+    const { tracks: list, mine: flags, index: i } = live.current;
     if (at === i) return;
-    setTracks(list.filter((_, j) => j !== at));
+    setQueue(list.filter((_, j) => j !== at), flags.filter((_, j) => j !== at));
     if (at < i) setIndex(i - 1);
-  }, []);
+  }, [setQueue]);
 
-  const clearQueue = useCallback(() => {
-    const { tracks: list, index: i } = live.current;
-    if (list.length <= i + 1) return;
-    setTracks(list.slice(0, i + 1));
+  const clearQueue = useCallback((part?: "mine" | "rest") => {
+    const { tracks: list, mine: flags, index: i } = live.current;
+    const gone = (k: number) => k > i && (part === undefined || (part === "mine") === Boolean(flags[k]));
+    const kept = list.map((_, k) => k).filter((k) => !gone(k));
+    if (kept.length === list.length) return;
+    setQueue(kept.map((k) => list[k]), kept.map((k) => flags[k] ?? false));
     /* Shuffle off later shouldn't bring the cleared songs back. */
-    unshuffled.current = null;
-    say("Queue cleared");
-  }, [say]);
+    if (part !== "mine") unshuffled.current = null;
+    say(part === "mine" ? "Playing Next cleared" : "Queue cleared");
+  }, [say, setQueue]);
 
   const move = useCallback((from: number, to: number) => {
-    const { tracks: list, index: i } = live.current;
+    const { tracks: list, mine: flags, index: i } = live.current;
     if (from === to || from === i) return;
     const out = [...list];
     const [t] = out.splice(from, 1);
     out.splice(to, 0, t);
-    setTracks(out);
-    setIndex(out.indexOf(list[i]));
-  }, []);
+    const marks = [...flags];
+    marks.splice(from, 1);
+    marks.splice(to, 0, false);
+    const now = out.indexOf(list[i]);
+    /* Dropped among the songs you queued it's yours; among the rest, it's theirs. */
+    marks[to] = to - 1 > now ? Boolean(marks[to - 1]) : Boolean(marks[to + 1]);
+    setQueue(out, marks);
+    setIndex(now);
+  }, [setQueue]);
 
   const setShuffle = useCallback((on: boolean) => {
-    const { tracks: list, index: i } = live.current;
+    const { tracks: list, mine: flags, index: i } = live.current;
     setShuffleState(on);
     if (!list.length) return;
     const playingNow = list[i];
+    /* The songs you queued aren't shuffled in: they stay next, in your order, either way. */
+    const yours = list.filter((_, k) => k > i && flags[k]);
     if (on) {
-      unshuffled.current = list;
-      const rest = list.slice(i + 1);
+      unshuffled.current = list.filter((_, k) => !(k > i && flags[k]));
+      const rest = list.filter((_, k) => k > i && !flags[k]);
       for (let k = rest.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [rest[k], rest[j]] = [rest[j], rest[k]]; }
-      setTracks([...list.slice(0, i + 1), ...rest]);
+      setQueue([...list.slice(0, i + 1), ...yours, ...rest], [...flags.slice(0, i + 1), ...yours.map(() => true), ...rest.map(() => false)]);
     } else if (unshuffled.current) {
       const original = unshuffled.current;
       unshuffled.current = null;
-      setTracks(original);
-      setIndex(Math.max(0, original.findIndex((t) => t.key === playingNow.key)));
+      const at = Math.max(0, original.findIndex((t) => t.key === playingNow.key));
+      setQueue([...original.slice(0, at + 1), ...yours, ...original.slice(at + 1)],
+        [...original.slice(0, at + 1).map(() => false), ...yours.map(() => true), ...original.slice(at + 1).map(() => false)]);
+      setIndex(at);
     }
-  }, []);
+  }, [setQueue]);
 
   const cycleRepeat = useCallback(() => setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off")), []);
 
@@ -533,10 +578,10 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
   const [remote, setRemoteState] = useState<Remote | null>(null);
   const setRemote = useCallback((r: Remote | null) => { remoteRef.current = r; if (!r) lent.current = false; setRemoteState(r); }, []);
   const adopt = useCallback((list: Track[], i: number, src: Source) => {
-    setTracks(list); setIndex(Math.max(0, Math.min(i, list.length - 1))); setSource(src);
+    setQueue(list); setIndex(Math.max(0, Math.min(i, list.length - 1))); setSource(src);
     const t = list[i];
     if (t) heard.current = { key: t.key, seconds: 0, last: audio.current?.currentTime ?? 0 };
-  }, []);
+  }, [setQueue]);
   const audioElement = useCallback(() => getAudio(), []);
   const lendAudio = useCallback(() => { lent.current = true; startAt.current = 0; return getAudio(); }, []);
 
@@ -545,7 +590,7 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
     const notInParty = () => say("Shuffle and repeat are off while you listen together.");
     return {
       you, arriving,
-      tracks: r ? r.tracks : tracks, index: r ? r.index : index, current: r ? r.tracks[r.index] ?? null : current, source: r ? r.source : source,
+      tracks: r ? r.tracks : tracks, mine: r ? [] : mine, index: r ? r.index : index, current: r ? r.tracks[r.index] ?? null : current, source: r ? r.source : source,
       playing, shuffle: r ? false : shuffle, repeat: r ? "off" : repeat, muted,
       position: () => audio.current?.currentTime ?? 0,
       duration: () => (Number.isFinite(audio.current?.duration) ? audio.current!.duration : 0),
@@ -559,7 +604,7 @@ export function MusicProvider({ you, children }: { you: Person; children: ReactN
       ratingOf, rate, panel, setPanel, nowPlaying, setNowPlaying, say, holdToast,
       inParty: Boolean(r), setRemote, adopt, audioElement, lendAudio,
     };
-  }, [remote, you, arriving, tracks, index, current, source, playing, shuffle, repeat, muted, play, toggle, next, prev, seek, jump, playNext, addToQueue, playNowAlone, remove, clearQueue, move, setShuffle, cycleRepeat, setVolume, setMuted, ratingOf, rate, panel, setPanel, nowPlaying, setNowPlaying, say, holdToast, setRemote, adopt, audioElement, lendAudio]);
+  }, [remote, you, arriving, tracks, mine, index, current, source, playing, shuffle, repeat, muted, play, toggle, next, prev, seek, jump, playNext, addToQueue, playNowAlone, remove, clearQueue, move, setShuffle, cycleRepeat, setVolume, setMuted, ratingOf, rate, panel, setPanel, nowPlaying, setNowPlaying, say, holdToast, setRemote, adopt, audioElement, lendAudio]);
   const liveValue = useMemo<PlayerLive>(() => ({ waiting, volume, toast }), [waiting, volume, toast]);
 
   return <PlayerContext.Provider value={value}><LiveContext.Provider value={liveValue}>{children}</LiveContext.Provider></PlayerContext.Provider>;

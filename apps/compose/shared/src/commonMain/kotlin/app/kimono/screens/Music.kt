@@ -284,7 +284,8 @@ private fun QuickBanner(q: Quick, modifier: Modifier) {
  */
 @Composable
 private fun ListenAgain(player: MusicPlayer, tracks: List<Track>, me: app.kimono.data.AccountProfile?, firstName: String?, go: MusicGo) {
-    val source = QueueSource("history", "most", "Listen again")
+    /* Played from here, the queue is named for you, as Apple Music names its mixes: Akram's Mix. */
+    val source = QueueSource("history", "most", firstName?.let { "$it's Mix" } ?: "Your Mix")
     var held by remember { mutableStateOf<Track?>(null) }
     held?.let { t -> SongMenu(player, t, go) { held = null } }
     Column(Modifier.padding(top = 24.dp)) {

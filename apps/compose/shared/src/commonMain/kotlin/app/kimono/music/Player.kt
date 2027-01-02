@@ -35,6 +35,14 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     var tracks by mutableStateOf(emptyList<Track>()); private set
     var index by mutableIntStateOf(0); private set
     var source by mutableStateOf<QueueSource?>(null); private set
+    /**
+     * Beside [tracks], song for song: whether you queued it yourself (Play next, Add to queue). Those
+     * are Playing Next, as Apple Music has it: they play before the rest of where you're playing from,
+     * however many songs that has left. Kept on this device only; a party's queue has no folders.
+     */
+    private var mine by mutableStateOf(emptyList<Boolean>())
+    /** Whether the song at [i] in the queue is one you queued (Playing Next). */
+    fun queued(i: Int) = party == null && mine.getOrElse(i) { false }
     var playing by mutableStateOf(false); private set
     /** Waiting for audio: the first play of a song while the server fetches it, or buffering. */
     var waiting by mutableStateOf(false); private set
@@ -103,6 +111,16 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     val current: Track? get() = queue.getOrNull(at)
 
     private var unshuffled: List<Track>? = null
+    /** Where a song you queue goes: after the last of yours still to come, else straight after this one. */
+    private fun afterYours(): Int = ((index + 1 until tracks.size).lastOrNull { mine.getOrElse(it) { false } } ?: index) + 1
+    /** [list] in at [at], marked yours or not. */
+    private fun insert(at: Int, list: List<Track>, yours: Boolean) {
+        val flags = aligned()
+        mine = flags.take(at) + List(list.size) { yours } + flags.drop(at)
+        tracks = tracks.take(at) + list + tracks.drop(at)
+    }
+    /** [mine], made the length of [tracks] (songs added from elsewhere aren't yours). */
+    private fun aligned() = if (mine.size == tracks.size) mine else (mine + List((tracks.size - mine.size).coerceAtLeast(0)) { false }).take(tracks.size)
     private var heardKey = ""
     private var heard = 0.0
     private var last = 0.0
@@ -195,6 +213,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         if (at !in more.indices) return
         val last = tracks.lastOrNull()
         val start = tracks.size
+        mine = aligned() + List(more.size) { false }
         tracks = tracks + more
         suggested = emptyList(); suggestedFor = null
         last?.let { source = QueueSource("radio", it.key, "Like ${it.title}") }
@@ -373,6 +392,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         report()
         if (list.size != tracks.size) {
             tracks.lastOrNull()?.let { source = QueueSource("radio", it.key, "Like ${it.title}") }
+            mine = aligned() + List(list.size - tracks.size) { false }
             tracks = list
             suggested = emptyList(); suggestedFor = null
         }
@@ -457,7 +477,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
             order = listOf(list[i]) + list.filterIndexed { n, _ -> n != i }.shuffled()
             i = 0
         }
-        tracks = order; index = i; source = from
+        tracks = order; mine = List(order.size) { false }; index = i; source = from
         visited(from, list)
         load(order[i], true)
         upcoming()
@@ -482,7 +502,9 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
             val more = runCatching { music.radio(track.key, listOf(track.key)) }.getOrNull().orEmpty()
             /* Only if it's still this queue: you may have picked something else meanwhile. */
             if (more.isEmpty() || tracks.firstOrNull()?.key != track.key || source?.kind != "radio") return@launch
-            tracks = tracks + more.filter { m -> tracks.none { it.key == m.key } }
+            val fresh = more.filter { m -> tracks.none { it.key == m.key } }
+            mine = aligned() + List(fresh.size) { false }
+            tracks = tracks + fresh
             upcoming(); save()
         }
     }
@@ -505,7 +527,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
             val q = runCatching { music.queue() }.getOrNull()
             if (q == null || q.tracks.isEmpty()) { say("Nothing to pick up · choose something to play"); return@launch }
             if (tracks.isEmpty()) {
-                tracks = q.tracks; index = q.index.coerceIn(0, q.tracks.lastIndex); source = q.source; shuffle = q.shuffle; repeat = q.repeat
+                tracks = q.tracks; mine = List(q.tracks.size) { false }; index = q.index.coerceIn(0, q.tracks.lastIndex); source = q.source; shuffle = q.shuffle; repeat = q.repeat
                 position = q.position; length = q.tracks[index].duration
             }
             if (!playing) toggle()
@@ -560,6 +582,19 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     fun jump(to: Int) {
         party?.let { it.jump(to); return }
         if (to !in tracks.indices) return
+        /* Past songs you queued: they stay Playing Next, after the one you chose, as on Apple Music. */
+        val flags = aligned()
+        val passed = (index + 1 until to).filter { flags[it] }
+        if (passed.isNotEmpty()) {
+            val kept = tracks.filterIndexed { i, _ -> i !in passed }
+            val keptFlags = flags.filterIndexed { i, _ -> i !in passed }
+            val at = to - passed.size
+            tracks = kept.take(at + 1) + passed.map { tracks[it] } + kept.drop(at + 1)
+            mine = keptFlags.take(at + 1) + List(passed.size) { true } + keptFlags.drop(at + 1)
+            index = at
+            load(tracks[at], true)
+            upcoming(); save(); return
+        }
         index = to
         load(tracks[to], true)
         upcoming(); save()
@@ -568,7 +603,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     fun playNext(list: List<Track>) {
         party?.let { it.add(list, "next"); return }
         if (tracks.isEmpty()) { play(list); return }
-        tracks = tracks.take(index + 1) + list + tracks.drop(index + 1)
+        insert(index + 1, list, yours = true)
         say(if (list.size == 1) "Playing next" else "${list.size} songs play next")
         save(); suggest()
     }
@@ -577,7 +612,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     fun playNow(list: List<Track>) {
         party?.let { it.add(list, "now"); return }
         if (tracks.isEmpty()) { play(list); return }
-        tracks = tracks.take(index + 1) + list + tracks.drop(index + 1)
+        insert(index + 1, list, yours = true)
         index += 1
         load(tracks[index], true)
         upcoming(); save()
@@ -586,7 +621,8 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     fun addToQueue(list: List<Track>) {
         party?.let { it.add(list, "end"); return }
         if (tracks.isEmpty()) { play(list); return }
-        tracks = tracks + list
+        /* Ahead of the rest of where you're playing from, behind the others you queued. */
+        insert(afterYours(), list, yours = true)
         say(if (list.size == 1) "Added to the queue" else "${list.size} songs added to the queue")
         save(); suggest()
     }
@@ -594,18 +630,27 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
     fun remove(at: Int) {
         party?.let { it.remove(at); return }
         if (at !in tracks.indices || at == index) return
+        mine = aligned().filterIndexed { i, _ -> i != at }
         tracks = tracks.filterIndexed { i, _ -> i != at }
         if (at < index) index -= 1
         save(); suggest()
     }
 
-    /** Empties what's up next, keeping the song playing. A listen party's queue is everyone's, so it's left alone. */
-    fun clearQueue() {
+    /**
+     * Empties what's up next, keeping the song playing: [yours] true takes out only the songs you
+     * queued (Playing Next), false only the rest of where you're playing from, null both. A listen
+     * party's queue is everyone's, so it's left alone.
+     */
+    fun clearQueue(yours: Boolean? = null) {
         if (party != null || tracks.size <= index + 1) return
-        tracks = tracks.take(index + 1)
+        val flags = aligned()
+        val gone = (index + 1 until tracks.size).filter { yours == null || flags[it] == yours }.toSet()
+        if (gone.isEmpty()) return
+        tracks = tracks.filterIndexed { i, _ -> i !in gone }
+        mine = flags.filterIndexed { i, _ -> i !in gone }
         /* Shuffle off later shouldn't bring the cleared songs back. */
-        unshuffled = null
-        say("Queue cleared")
+        if (yours != true) unshuffled = null
+        say(if (yours == true) "Playing Next cleared" else "Queue cleared")
         save(); suggest()
     }
 
@@ -615,13 +660,18 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         val list = tracks.toMutableList()
         val t = list.removeAt(from)
         list.add(to, t)
+        val flags = aligned().toMutableList()
+        flags.removeAt(from)
+        flags.add(to, false)
         index = when {
             from == index -> to
             from < index && to >= index -> index - 1
             from > index && to <= index -> index + 1
             else -> index
         }
-        tracks = list
+        /* Dropped among songs you queued it's yours; among the rest it's theirs: the folder above it says, else the one below. */
+        flags[to] = if (to - 1 > index) flags[to - 1] else flags.getOrElse(to + 1) { false }
+        tracks = list; mine = flags
         save(); suggest()
     }
 
@@ -629,13 +679,19 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         val on = !shuffle
         shuffle = on
         val now = current
+        val flags = aligned()
+        val yours = (index + 1 until tracks.size).filter { flags[it] }.map { tracks[it] }
         if (on) {
-            unshuffled = tracks
-            val rest = tracks.filterIndexed { i, _ -> i > index }.shuffled()
-            tracks = tracks.take(index + 1) + rest
+            /* Songs you queued keep their turn: only the rest is shuffled. */
+            unshuffled = tracks.filterIndexed { i, _ -> i <= index || !flags[i] }
+            val rest = tracks.filterIndexed { i, _ -> i > index && !flags[i] }.shuffled()
+            tracks = tracks.take(index + 1) + yours + rest
+            mine = flags.take(index + 1) + List(yours.size) { true } + List(rest.size) { false }
         } else unshuffled?.let { original ->
-            tracks = original
-            index = now?.let { c -> original.indexOfFirst { it.key == c.key }.takeIf { it >= 0 } } ?: 0
+            val at = now?.let { c -> original.indexOfFirst { it.key == c.key }.takeIf { it >= 0 } } ?: 0
+            tracks = original.take(at + 1) + yours + original.drop(at + 1)
+            mine = List(at + 1) { false } + List(yours.size) { true } + List(original.size - at - 1) { false }
+            index = at
             unshuffled = null
         }
         save()
@@ -663,6 +719,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         suggested = emptyList(); suggestedFor = null
         val more = ready ?: runCatching { music.radio(lastSong.key, list.map { it.key }) }.getOrNull()
         if (more.isNullOrEmpty()) { audio?.pause(); if (more == null) say("Nothing more to play right now."); return }
+        mine = aligned() + List(more.size) { false }
         tracks = list + more
         source = QueueSource("radio", lastSong.key, "Like ${lastSong.title}")
         index = i + 1
@@ -672,7 +729,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
 
     /** Takes over a queue without stopping what's playing: what leaving a party leaves you with. */
     internal fun adopt(list: List<Track>, at: Int, from: QueueSource?) {
-        tracks = list; index = at.coerceIn(0, (list.size - 1).coerceAtLeast(0)); source = from
+        tracks = list; mine = List(list.size) { false }; index = at.coerceIn(0, (list.size - 1).coerceAtLeast(0)); source = from
         save()
     }
 
@@ -704,7 +761,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         scope.launch {
             val q = runCatching { music.queue() }.getOrNull() ?: return@launch
             if (q.tracks.isEmpty() || tracks.isNotEmpty()) return@launch
-            tracks = q.tracks; index = q.index.coerceIn(0, q.tracks.lastIndex); source = q.source; shuffle = q.shuffle; repeat = q.repeat
+            tracks = q.tracks; mine = List(q.tracks.size) { false }; index = q.index.coerceIn(0, q.tracks.lastIndex); source = q.source; shuffle = q.shuffle; repeat = q.repeat
             position = q.position; length = q.tracks[index].duration
         }
     }
@@ -729,7 +786,7 @@ class MusicPlayer(val music: Music, private val platform: Platform, val download
         ticker?.cancel(); ticker = null
         loadedKey = null
         playing = false; waiting = false; arriving = null; nowPlayingOpen = false
-        tracks = emptyList(); index = 0; position = 0.0; length = 0.0; source = null; unshuffled = null
+        tracks = emptyList(); mine = emptyList(); index = 0; position = 0.0; length = 0.0; source = null; unshuffled = null
         if (restored) scope.launch { music.saveQueue(emptyList(), 0, 0.0, shuffle, repeat, null, false, kotlin.time.Clock.System.now().toEpochMilliseconds()) }
     }
 

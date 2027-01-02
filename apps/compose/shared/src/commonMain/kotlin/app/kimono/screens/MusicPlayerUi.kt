@@ -398,8 +398,8 @@ private fun QueuePanel(player: MusicPlayer) {
         item(key = "head") {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Up next", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                /* Everything after this song, gone at once (on your own: a party's queue is everyone's). */
-                if (!inParty && next.isNotEmpty()) TextButtonSmall("Clear") { player.clearQueue() }
+                /* A party's queue is everyone's, one list: Clear takes it all. On your own each folder has its own. */
+                if (inParty && next.isNotEmpty()) TextButtonSmall("Clear") { player.clearQueue() }
                 /* Infinite play, as Apple Music has it: on, songs like the last carry on after the queue. */
                 if (!inParty) Toggle(player.autoplay, onClick = { player.toggleAutoplay() }) { MusicGlyph("infinity", it, 24.dp) }
             }
@@ -408,51 +408,68 @@ private fun QueuePanel(player: MusicPlayer) {
             Text(if (player.autoplay && !inParty) "Nothing queued. Songs like this one carry on after it." else "Nothing queued. The music stops after this song.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         }
-        itemsIndexed(next, key = { i, _ -> keys[i] }) { i, t ->
-            val index = at + 1 + i
-            val k = keys[i]
-            val held = dragging == k
-            var h by remember { mutableIntStateOf(1) }
-            Row(
-                Modifier.fillMaxWidth()
-                    .then(if (held) Modifier else Modifier.animateItem())
-                    .onSizeChanged { h = it.height }
-                    .zIndex(if (held) 1f else 0f)
-                    .graphicsLayer { translationY = if (held) dy else 0f; shadowElevation = if (held) 12f else 0f; shape = RoundedCornerShape(12.dp); clip = held }
-                    .background(if (held) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-                    .clickable { player.jump(index) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Cover(t.cover, 44.dp, corner = 6.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                    Text(t.byline, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        /*
+         * Folders, as Apple Music has them: the songs you queued (Playing Next), then the rest of where
+         * you're playing from, each under its name with its own Clear.
+         */
+        next.forEachIndexed { i, t ->
+            val yours = player.queued(at + 1 + i)
+            if (!inParty && (i == 0 || player.queued(at + i) != yours)) item(key = "folder$i:$yours") {
+                Row(Modifier.fillMaxWidth().animateItem().padding(start = 24.dp, end = 12.dp, top = if (i == 0) 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (yours) "Playing Next" else player.source?.title?.let { "From $it" } ?: "Continue playing",
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (yours) Text("Songs you queue play first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButtonSmall("Clear") { player.clearQueue(yours) }
                 }
-                IconButton(onClick = { player.remove(index) }) { Icon(kimonoIcon("close"), "Take out", Modifier.size(20.dp)) }
-                /* The grip: drag it up or down to put the song elsewhere in the queue. */
-                Box(
-                    Modifier.size(44.dp).pointerInput(k) {
-                        detectDragGestures(
-                            onDragStart = { dragging = k; from = index; dy = 0f },
-                            onDragEnd = {
-                                /* In a party the queue is the server's: the move is sent once, on letting go. */
-                                if (inParty) { val to = (from + kotlin.math.round(dy / h).toInt()).coerceIn(player.at + 1, player.queue.lastIndex); player.move(from, to) }
-                                dragging = null; dy = 0f
-                            },
-                            onDragCancel = { dragging = null; dy = 0f },
-                        ) { c, d ->
-                            c.consume()
-                            dy += d.y
-                            if (!inParty) {
-                                val first = player.at + 1
-                                val last = player.queue.lastIndex
-                                if (dy > h / 2f && from < last) { player.move(from, from + 1); from += 1; dy -= h }
-                                else if (dy < -h / 2f && from > first) { player.move(from, from - 1); from -= 1; dy += h }
+            }
+            item(key = keys[i]) {
+                val index = at + 1 + i
+                val k = keys[i]
+                val held = dragging == k
+                var h by remember { mutableIntStateOf(1) }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .then(if (held) Modifier else Modifier.animateItem())
+                        .onSizeChanged { h = it.height }
+                        .zIndex(if (held) 1f else 0f)
+                        .graphicsLayer { translationY = if (held) dy else 0f; shadowElevation = if (held) 12f else 0f; shape = RoundedCornerShape(12.dp); clip = held }
+                        .background(if (held) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+                        .clickable { player.jump(index) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Cover(t.cover, 44.dp, corner = 6.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text(t.byline, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { player.remove(index) }) { Icon(kimonoIcon("close"), "Take out", Modifier.size(20.dp)) }
+                    /* The grip: drag it up or down to put the song elsewhere in the queue. */
+                    Box(
+                        Modifier.size(44.dp).pointerInput(k) {
+                            detectDragGestures(
+                                onDragStart = { dragging = k; from = index; dy = 0f },
+                                onDragEnd = {
+                                    /* In a party the queue is the server's: the move is sent once, on letting go. */
+                                    if (inParty) { val to = (from + kotlin.math.round(dy / h).toInt()).coerceIn(player.at + 1, player.queue.lastIndex); player.move(from, to) }
+                                    dragging = null; dy = 0f
+                                },
+                                onDragCancel = { dragging = null; dy = 0f },
+                            ) { c, d ->
+                                c.consume()
+                                dy += d.y
+                                if (!inParty) {
+                                    val first = player.at + 1
+                                    val last = player.queue.lastIndex
+                                    if (dy > h / 2f && from < last) { player.move(from, from + 1); from += 1; dy -= h }
+                                    else if (dy < -h / 2f && from > first) { player.move(from, from - 1); from -= 1; dy += h }
+                                }
                             }
-                        }
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { MusicGlyph("grip", MaterialTheme.colorScheme.onSurfaceVariant, 22.dp) }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { MusicGlyph("grip", MaterialTheme.colorScheme.onSurfaceVariant, 22.dp) }
+                }
             }
         }
         /* What infinite play has lined up after the queue, a shade quieter: tap one to play on from it. */

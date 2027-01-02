@@ -159,7 +159,9 @@ function ListenAgain({ tracks: all }: { tracks: Track[] }) {
   const [page, setPage] = useState(0);
   const pages: Track[][] = [];
   for (let i = 0; i < tracks.length; i += 9) pages.push(tracks.slice(i, i + 9));
-  const source = { kind: "history", id: "most", title: "Listen again" } as const;
+  /* What plays from here is named for you, as Apple Music's mixes: "Akram's Mix". */
+  const first = p.you.name.split(/\s+/)[0];
+  const source = { kind: "history", id: "most", title: first ? `${first}'s Mix` : "Your Mix" } as const;
   const turn = (by: number) => {
     const el = row.current;
     const target = el?.children[Math.max(0, Math.min(pages.length - 1, page + by))] as HTMLElement | undefined;
