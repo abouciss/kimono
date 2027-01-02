@@ -140,21 +140,35 @@ export async function videoAsTrack(id: string): Promise<Track | null> {
 }
 
 /** The YouTube video id of this recording, or null when nothing matches well enough. */
+/**
+ * The searches that look for a song's recording, in turn. YouTube Music's search is fuzzy about
+ * ISRCs (it finds look-alike strings), so it's asked by name: the artist and the title first. That
+ * can throw it off ("Azumi Takahashi Changing Seasons -Reload-" finds everything but the song), so
+ * the title alone comes next: matchScore still wants the artist, the title and the length to agree,
+ * so a song of the same name by someone else isn't taken. Songs before videos, as the label's
+ * release is the recording.
+ */
+function recordingQueries(track: Track): [string, "song" | "video"][] {
+  const title = track.title.replace(/\s*[([](feat|ft|with)\.?\s[^)\]]*[)\]]/gi, "").trim();
+  const named = `${track.artists[0]?.name ?? ""} ${title}`.trim();
+  const out: [string, "song" | "video"][] = [[named, "song"], [title, "song"], [named, "video"], [title, "video"]];
+  return out.filter(([q], i) => q && out.findIndex(([o, t]) => o === q && t === out[i][1]) === i);
+}
+
 export async function findRecording(track: Track): Promise<string | null> {
   const yt = await searchSession();
-  const artist = track.artists[0]?.name ?? "";
-  /* YouTube Music's search is fuzzy about ISRCs (it finds look-alike strings), so it's asked by name. */
-  const query = `${artist} ${track.title.replace(/\s*[([](feat|ft|with)\.?\s[^)\]]*[)\]]/gi, "")}`;
-  const queries: [string, "song" | "video"][] = [[query, "song"], [query, "video"]];
   let best: { id: string; s: number } | null = null;
-  for (const [query, type] of queries) {
+  const [named] = recordingQueries(track)[0] ?? [""];
+  for (const [query, type] of recordingQueries(track)) {
+    /* The artist's own release of it: no need to look further. */
+    if (best && best.s >= 12) break;
+    /* The title alone only while nothing fits: the artist and title, where it works, find the best. */
+    if (best && query !== named) continue;
     const found = await candidates(yt, query, type).catch(() => []);
     for (const c of found) {
       const s = matchScore(track, c);
       if (s > 0 && (!best || s > best.s)) best = { id: c.id, s };
     }
-    /* The artist's own release of it: no need to look through videos. */
-    if (best && best.s >= 12) break;
   }
   return best?.id ?? null;
 }
@@ -162,12 +176,12 @@ export async function findRecording(track: Track): Promise<string | null> {
 /** What YouTube Music offers for a song, as findRecording weighs it (score 0 is turned down): for Music's "Why?". */
 export async function recordingCandidates(track: Track) {
   const yt = await searchSession();
-  const query = `${track.artists[0]?.name ?? ""} ${track.title.replace(/\s*[([](feat|ft|with)\.?\s[^)\]]*[)\]]/gi, "")}`;
-  const out: { kind: string; id: string; title: string; by: string; seconds: number; score: number }[] = [];
-  for (const type of ["song", "video"] as const) {
-    for (const c of (await candidates(yt, query, type).catch(() => [])).slice(0, 5)) out.push({ kind: type, id: c.id, title: c.title, by: c.artists.join(", "), seconds: c.seconds, score: Math.round(matchScore(track, c) * 10) / 10 });
+  const queries = recordingQueries(track);
+  const out: { kind: string; query: string; id: string; title: string; by: string; seconds: number; score: number }[] = [];
+  for (const [query, type] of queries) {
+    for (const c of (await candidates(yt, query, type).catch(() => [])).slice(0, 5)) out.push({ kind: type, query, id: c.id, title: c.title, by: c.artists.join(", "), seconds: c.seconds, score: Math.round(matchScore(track, c) * 10) / 10 });
   }
-  return { query, offered: out };
+  return { query: queries[0]?.[0] ?? "", offered: out };
 }
 
 export type Stream = { url: string; size: number; mime: string; /** Only a low-quality copy was offered. */ poor: boolean; expires: number };

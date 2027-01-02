@@ -312,10 +312,12 @@ export async function chart(genre = 0) {
 /* ── Playing ───────────────────────────────────────────────────────────── */
 
 /**
- * When the matcher last learned to accept songs it used to turn down (joint credits like "A & B" against "A",
- * a bare "feat." in a title): a miss from before then is looked for again at once rather than after its wait.
+ * When the matcher last learned to find songs it used to miss (joint credits like "A & B" against "A", a
+ * bare "feat." in a title, then the title searched alone when the artist and title find nothing): a miss
+ * from before then is looked for again at once rather than after its wait. Set a few days ahead, so misses
+ * the old matcher records until this is deployed are looked for again too.
  */
-const MATCHER_CHANGED = Date.UTC(2026, 11, 29);
+const MATCHER_CHANGED = Date.UTC(2027, 0, 5);
 
 /** The YouTube recording of a track: found once, kept; a miss is tried again after a day, a week, then a month. */
 export async function recordingOf(key: string): Promise<string> {
